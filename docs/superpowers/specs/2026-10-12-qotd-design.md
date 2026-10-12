@@ -18,8 +18,9 @@ screen (PWA), free to host, minimal dependencies.
   hand-rolled router. **Zero runtime dependencies.**
 - **Frontend:** plain HTML/CSS/JS, no framework, no build step. Web app
   manifest + a small service worker for installability.
-- **Dev dependencies only:** `wrangler`, `vitest`,
-  `@cloudflare/vitest-pool-workers` (tests run against a real local D1).
+- **Dev dependencies only:** `wrangler`, `vitest` 4.x,
+  `@cloudflare/vitest-plugin` (tests run inside the Workers runtime against a
+  real local D1; this is the renamed `vitest-pool-workers`).
 
 ## Language and localisation
 
@@ -37,7 +38,8 @@ screen (PWA), free to host, minimal dependencies.
 - `{پارتنر}` → partner's name; `{اسم}` → the user's own name.
 - English aliases `{partner}` and `{name}` are accepted too.
 - Unknown placeholders are left untouched. Filling is a pure function
-  `fill(text, {name, partner})` in `src/questions.js`.
+  `fill(text, {name, partner})` in `public/shared/questions.js` (imported by
+  both the browser and the Worker, so the logic exists once).
 
 ## Data model (D1 / SQLite)
 
@@ -93,7 +95,7 @@ CREATE INDEX answers_device ON answers(device_id, created_at);
   **active** question, excluding the one just shown so the same question
   never appears twice in a row (unless it is the only active question).
 - Pure function `pickQuestion(questions, excludeId, rng = Math.random)` in
-  `src/questions.js`; the route loads active questions and calls it.
+  `public/shared/questions.js`; the route loads active questions and calls it.
 - Follow-ups visible for a given main answer:
   `visibleFollowUps(followUps, mainAnswer)` — ordered by `position`, dropping
   any whose `max_score` is set and the score exceeds it.
@@ -126,7 +128,7 @@ and limited to 40 characters; answers limited to 2,000 characters.
   and (for scale questions) an optional "only show if score ≤ n".
 - **Answers:** all answers in one list; filter by person (matches user *or*
   partner name, chosen from a dropdown of names seen); sort by date
-  newest/oldest. Cards on phones, table on wide screens.
+  newest/oldest. Cards; a two-column card grid on wide screens.
 
 ## API
 
@@ -171,10 +173,14 @@ Seeded by `seed.sql` (run once on a fresh database):
 qotd/
   public/      index.html, app.js, admin.html, admin.js, styles.css,
                manifest.webmanifest, sw.js, icons/, fonts/
-  src/         worker.js (router + routes), questions.js (pick, fill,
-               visibleFollowUps), db.js (queries), auth.js (cookie sign/verify)
+  public/shared/questions.js   pick, fill, visibleFollowUps (shared by
+               browser and Worker)
+  src/         worker.js (router), http.js (JSON helpers), routes/public.js,
+               routes/admin.js, validate.js (answer + question input),
+               db.js (queries), auth.js (cookie sign/verify)
   migrations/  0001_init.sql
   seed.sql
+  scripts/     make-icons.mjs (zero-dependency PNG icon generator)
   test/        questions.test.js, answers.test.js, admin.test.js
   README.md, wrangler.toml, package.json
 ```
