@@ -36,7 +36,7 @@ throwaway local D1.
    npx wrangler login
    npx wrangler d1 create qotd
    ```
-2. Copy the `database_id` it prints into `wrangler.toml`.
+2. Copy the `database_id` it prints into `wrangler.toml`. Local D1 data is keyed by `database_id`, so after changing it re-run `npm run db:migrate:local` and `npm run db:seed:local` for local development.
 3. Create the database tables and add the default questions:
    ```bash
    npm run db:migrate:remote

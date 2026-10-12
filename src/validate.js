@@ -22,7 +22,11 @@ export function buildAnswer(question, body) {
 
   const expected = visibleFollowUps(question.follow_ups, answer);
   const given = Array.isArray(body.follow_ups) ? body.follow_ups : null;
-  if (!given || given.length !== expected.length) return { error: 'جواب سوال‌های تکمیلی کامل نیست.' };
+  if (!given) return { error: 'جواب سوال‌های تکمیلی کامل نیست.' };
+  // An id that is not on the question any more means the admin edited it after this person loaded it.
+  const currentIds = new Set(question.follow_ups.map((f) => f.id));
+  if (given.some((g) => !currentIds.has(g?.id))) return { error: 'این سوال همین الان عوض شد.', stale: true };
+  if (given.length !== expected.length) return { error: 'جواب سوال‌های تکمیلی کامل نیست.' };
 
   const names = { name: userName, partner: partnerName };
   const followUps = [];

@@ -20,6 +20,9 @@ let profile = storage.get(PROFILE_KEY);
 // Incremented on every screen change; async loaders ignore their result if the user has moved on.
 let navigation = 0;
 
+// True while an answer is being sent; every button on the screen is disabled so navigation can't drop the result.
+let submitting = false;
+
 function header() {
   return h('header', { class: 'bar' },
     h('h1', {}, 'سوال روز'),
@@ -137,8 +140,13 @@ function ask(state) {
   if (!step.scale) input.focus();
 }
 
+function setBusy(busy) {
+  submitting = busy;
+  for (const button of root.querySelectorAll('button')) button.disabled = busy;
+}
+
 async function submit(state, button, error) {
-  button.disabled = true;
+  setBusy(true);
   const token = navigation;
   try {
     await api('/api/answers', {
@@ -152,11 +160,16 @@ async function submit(state, button, error) {
         follow_ups: steps(state).slice(1).map((s) => ({ id: s.id, answer: (state.followUps[s.id] ?? '').trim() })),
       },
     });
+    submitting = false;
     if (token === navigation) showDone();
   } catch (err) {
     if (token !== navigation) return;
-    button.disabled = false;
-    error.textContent = err instanceof OfflineError ? 'اینترنت وصل نیست. جوابت پاک نشده، دوباره بزن.' : err.message;
+    setBusy(false);
+    if (err.status === 409) {
+      error.replaceChildren(err.message, ' ', h('button', { class: 'primary', type: 'button', onclick: showQuestion }, 'یه سوال دیگه'));
+    } else {
+      error.textContent = err instanceof OfflineError ? 'اینترنت وصل نیست. جوابت پاک نشده، دوباره بزن.' : err.message;
+    }
   }
 }
 

@@ -30,6 +30,7 @@ async function createAnswer({ request, env }) {
   const question = await getQuestion(env.DB, Number(body.question_id));
   if (!question) return fail(404, 'این سوال دیگه وجود نداره.');
   const result = buildAnswer(question, body);
+  if (result.stale) return fail(409, 'این سوال همین الان عوض شد. یه سوال دیگه جواب بده.');
   if (result.error) return fail(400, result.error);
   const { id } = await insertAnswer(env.DB, result.record);
   return json({ id }, 201);

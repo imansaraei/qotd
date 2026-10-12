@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:test';
 import { describe, it, expect } from 'vitest';
-import { call, addQuestion, addAnswer } from './helpers.js';
+import { call, addQuestion, addAnswer, loginCookie } from './helpers.js';
 
 const person = { device_id: 'device-1', user_name: ' مریم ', partner_name: 'علی' };
 
@@ -121,6 +121,27 @@ describe('POST /api/answers', () => {
     await env.DB.prepare('DELETE FROM questions WHERE id = ?').bind(qid).run();
     const row = await env.DB.prepare('SELECT question_id, question_text FROM answers WHERE id = ?').bind(r.data.id).first();
     expect(row).toEqual({ question_id: null, question_text: 'از علی بگو' });
+  });
+
+  it('answers 409 and saves nothing when the question was edited after it was loaded', async () => {
+    const qid = await addQuestion({ text: 'سوال', follow_ups: [{ text: 'چرا؟' }] });
+    const [oldId] = await followUpIds(qid);
+    // Another question's follow-up takes the next id, so the re-inserted one cannot reuse the old id.
+    await addQuestion({ text: 'دیگه', follow_ups: [{ text: 'x' }] });
+    const cookie = await loginCookie();
+    const edit = await call(`/api/admin/questions/${qid}`, {
+      method: 'PUT', cookie,
+      body: { text: 'سوال', answer_type: 'text', follow_ups: [{ text: 'چرا؟ (ویرایش‌شده)' }] },
+    });
+    expect(edit.status).toBe(200);
+    expect(await followUpIds(qid)).not.toContain(oldId);
+    const r = await call('/api/answers', {
+      method: 'POST',
+      body: { ...person, question_id: qid, answer: 'جواب', follow_ups: [{ id: oldId, answer: 'چون' }] },
+    });
+    expect(r.status).toBe(409);
+    expect(r.data.error).toBe('این سوال همین الان عوض شد. یه سوال دیگه جواب بده.');
+    expect(await countAnswers()).toBe(0);
   });
 });
 
