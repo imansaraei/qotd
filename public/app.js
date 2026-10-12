@@ -17,6 +17,9 @@ const storage = {
 
 let profile = storage.get(PROFILE_KEY);
 
+// Incremented on every screen change; async loaders ignore their result if the user has moved on.
+let navigation = 0;
+
 function header() {
   return h('header', { class: 'bar' },
     h('h1', {}, 'سوال روز'),
@@ -26,12 +29,15 @@ function header() {
 }
 
 function screen(...children) {
+  navigation++;
   root.replaceChildren(header(), h('main', { class: 'screen' }, ...children));
+  // replaceChildren drops focus to <body>; move it to the first focus target of the new screen.
+  document.querySelector('[data-focus]')?.focus();
 }
 
 function showError(err, retry) {
   screen(h('div', { class: 'card' },
-    h('p', {}, err instanceof OfflineError ? 'اینترنت وصل نیست. وقتی وصل شدی دوباره امتحان کن.' : err.message),
+    h('p', { tabindex: '-1', 'data-focus': true }, err instanceof OfflineError ? 'اینترنت وصل نیست. وقتی وصل شدی دوباره امتحان کن.' : err.message),
     h('button', { class: 'primary', onclick: retry }, 'دوباره')));
 }
 
@@ -53,7 +59,7 @@ function showSetup(editing = false) {
       showQuestion();
     },
   },
-    h('p', { class: 'lead' }, editing ? 'اسم‌ها رو عوض کن' : 'سلام! قبل از شروع بگو:'),
+    h('p', { class: 'lead', tabindex: '-1', 'data-focus': true }, editing ? 'اسم‌ها رو عوض کن' : 'سلام! قبل از شروع بگو:'),
     h('label', { for: 'name' }, 'اسم تو'), name,
     h('label', { for: 'partner' }, 'اسم پارتنرت'), partner,
     error,
@@ -62,14 +68,16 @@ function showSetup(editing = false) {
 }
 
 async function showQuestion() {
-  screen(h('p', { class: 'muted' }, 'در حال آوردن سوال…'));
+  screen(h('p', { class: 'muted', tabindex: '-1', 'data-focus': true }, 'در حال آوردن سوال…'));
+  const token = navigation;
   try {
     const last = storage.get(LAST_QUESTION_KEY);
     const { question } = await api(`/api/question${last ? `?exclude=${last}` : ''}`);
+    if (token !== navigation) return;
     storage.set(LAST_QUESTION_KEY, question.id);
     ask({ question, step: 0, main: '', followUps: {} });
   } catch (err) {
-    showError(err, showQuestion);
+    if (token === navigation) showError(err, showQuestion);
   }
 }
 
@@ -92,12 +100,12 @@ function ask(state) {
   const error = h('p', { class: 'error', role: 'alert' });
 
   const input = step.scale
-    ? h('div', { class: 'scale', role: 'radiogroup', 'aria-label': 'امتیاز' },
+    ? h('div', { class: 'scale', role: 'group', 'aria-label': 'امتیاز' },
       [1, 2, 3, 4, 5].map((n) => {
         const selected = value() === String(n);
         return h('button', {
-          type: 'button', role: 'radio', 'aria-checked': String(selected), class: selected ? 'selected' : null,
-          onclick: () => { setValue(String(n)); ask(state); },
+          type: 'button', 'aria-pressed': String(selected), class: selected ? 'selected' : null,
+          onclick: () => { setValue(String(n)); ask(state); document.querySelector('.scale .selected')?.focus(); },
         }, faDigits(n));
       }))
     : h('textarea', {
@@ -119,7 +127,7 @@ function ask(state) {
 
   screen(h('section', { class: 'card' },
     all.length > 1 && h('div', { class: 'dots', 'aria-hidden': 'true' }, all.map((_, i) => h('span', { class: i <= state.step ? 'on' : null }))),
-    h('p', { class: 'question' }, fill(step.text, profile)),
+    h('p', { class: 'question', tabindex: '-1', 'data-focus': !!step.scale || null }, fill(step.text, profile)),
     input,
     error,
     h('div', { class: 'actions' },
@@ -131,6 +139,7 @@ function ask(state) {
 
 async function submit(state, button, error) {
   button.disabled = true;
+  const token = navigation;
   try {
     await api('/api/answers', {
       method: 'POST',
@@ -143,8 +152,9 @@ async function submit(state, button, error) {
         follow_ups: steps(state).slice(1).map((s) => ({ id: s.id, answer: (state.followUps[s.id] ?? '').trim() })),
       },
     });
-    showDone();
+    if (token === navigation) showDone();
   } catch (err) {
+    if (token !== navigation) return;
     button.disabled = false;
     error.textContent = err instanceof OfflineError ? 'اینترنت وصل نیست. جوابت پاک نشده، دوباره بزن.' : err.message;
   }
@@ -152,18 +162,20 @@ async function submit(state, button, error) {
 
 function showDone() {
   screen(h('section', { class: 'card center' },
-    h('p', { class: 'question' }, 'ممنون! جوابت ثبت شد 💛'),
+    h('p', { class: 'question', tabindex: '-1', 'data-focus': true }, 'ممنون! جوابت ثبت شد 💛'),
     h('div', { class: 'actions' },
       h('button', { class: 'primary', onclick: showQuestion }, 'یه سوال دیگه'),
       h('button', { onclick: showHistory }, 'جواب‌های من'))));
 }
 
 async function showHistory() {
-  screen(h('p', { class: 'muted' }, 'در حال بارگذاری…'));
+  screen(h('p', { class: 'muted', tabindex: '-1', 'data-focus': true }, 'در حال بارگذاری…'));
+  const token = navigation;
   try {
     const { answers } = await api(`/api/answers/mine?device=${encodeURIComponent(profile.deviceId)}`);
+    if (token !== navigation) return;
     screen(
-      h('div', { class: 'row' }, h('h2', {}, 'جواب‌های من'), h('button', { class: 'ghost', onclick: showQuestion }, 'برگشت')),
+      h('div', { class: 'row' }, h('h2', { tabindex: '-1', 'data-focus': true }, 'جواب‌های من'), h('button', { class: 'ghost', onclick: showQuestion }, 'برگشت')),
       answers.length === 0
         ? h('p', { class: 'muted' }, 'هنوز جوابی ثبت نکردی.')
         : answers.map((a) => h('article', { class: 'card answer' },
@@ -172,7 +184,7 @@ async function showHistory() {
           h('p', {}, faDigits(a.answer)),
           a.follow_ups.map((f) => h('div', { class: 'follow' }, h('h4', {}, f.question), h('p', {}, f.answer))))));
   } catch (err) {
-    showError(err, showHistory);
+    if (token === navigation) showError(err, showHistory);
   }
 }
 
