@@ -46,3 +46,29 @@ export function buildAnswer(question, body) {
     },
   };
 }
+
+const MAX_QUESTION = 500;
+
+// Validates the admin's question form. max_score only makes sense for scale questions.
+export function parseQuestionInput(body) {
+  if (!body) return { error: 'درخواست نامعتبره.' };
+  const text = clean(body.text);
+  if (!text || text.length > MAX_QUESTION) return { error: `متن سوال لازمه (حداکثر ${MAX_QUESTION} حرف).` };
+  if (!['text', 'scale'].includes(body.answer_type)) return { error: 'نوع جواب نامعتبره.' };
+  const rawFollowUps = body.follow_ups ?? [];
+  if (!Array.isArray(rawFollowUps)) return { error: 'سوال‌های تکمیلی نامعتبرن.' };
+
+  const followUps = [];
+  for (const f of rawFollowUps) {
+    const followUpText = clean(f?.text);
+    if (!followUpText || followUpText.length > MAX_QUESTION) return { error: 'متن همه‌ی سوال‌های تکمیلی لازمه.' };
+    let maxScore = f.max_score ?? null;
+    if (body.answer_type !== 'scale') maxScore = null;
+    else if (maxScore !== null && !(Number.isInteger(maxScore) && maxScore >= 1 && maxScore <= 4)) {
+      return { error: 'شرط امتیاز باید بین ۱ تا ۴ باشه.' };
+    }
+    followUps.push({ text: followUpText, max_score: maxScore });
+  }
+
+  return { value: { text, answer_type: body.answer_type, active: body.active !== false, follow_ups: followUps } };
+}

@@ -48,3 +48,44 @@ export async function listAnswers(db, { deviceId, person, sort = 'desc' } = {}) 
   const { results } = await db.prepare(sql).bind(...args).all();
   return results.map((a) => ({ ...a, follow_ups: JSON.parse(a.follow_ups) }));
 }
+
+function followUpStatements(db, questionId, followUps) {
+  return [
+    db.prepare('DELETE FROM follow_ups WHERE question_id = ?').bind(questionId),
+    ...followUps.map((f, position) =>
+      db.prepare('INSERT INTO follow_ups (question_id, text, position, max_score) VALUES (?, ?, ?, ?)')
+        .bind(questionId, f.text, position, f.max_score)),
+  ];
+}
+
+export async function createQuestion(db, input) {
+  const { id } = await db
+    .prepare('INSERT INTO questions (text, answer_type, active, created_at) VALUES (?, ?, ?, ?) RETURNING id')
+    .bind(input.text, input.answer_type, input.active ? 1 : 0, new Date().toISOString())
+    .first();
+  await db.batch(followUpStatements(db, id, input.follow_ups));
+  return id;
+}
+
+export async function updateQuestion(db, id, input) {
+  const exists = await db.prepare('SELECT 1 FROM questions WHERE id = ?').bind(id).first();
+  if (!exists) return false;
+  await db.batch([
+    db.prepare('UPDATE questions SET text = ?, answer_type = ?, active = ? WHERE id = ?')
+      .bind(input.text, input.answer_type, input.active ? 1 : 0, id),
+    ...followUpStatements(db, id, input.follow_ups),
+  ]);
+  return true;
+}
+
+export async function deleteQuestion(db, id) {
+  const { meta } = await db.prepare('DELETE FROM questions WHERE id = ?').bind(id).run();
+  return meta.changes > 0;
+}
+
+export async function listPeople(db) {
+  const { results } = await db
+    .prepare('SELECT user_name AS name FROM answers UNION SELECT partner_name FROM answers ORDER BY name')
+    .all();
+  return results.map((r) => r.name);
+}

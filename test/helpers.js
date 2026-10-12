@@ -41,3 +41,8 @@ export async function addAnswer({
     .bind(device_id, user_name, partner_name, question_text, answer, JSON.stringify(follow_ups), created_at)
     .run();
 }
+
+export async function loginCookie() {
+  const r = await call('/api/admin/login', { method: 'POST', body: { password: 'test-password' } });
+  return r.headers.get('set-cookie').split(';')[0];
+}
