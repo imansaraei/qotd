@@ -7,7 +7,6 @@ let navigation = 0;
 const answerFilter = { person: '', sort: 'desc' };
 
 function layout(...children) {
-  navigation++;
   const tabButton = (name, label, show) => h('button', {
     class: tab === name ? 'tab active' : 'tab',
     onclick: () => { tab = name; guarded(show); },
@@ -26,7 +25,8 @@ function layout(...children) {
 
 // Runs a screen loader; an expired session sends the admin back to the login form.
 async function guarded(load) {
-  const token = navigation;
+  // Starting a screen change makes every older in-flight request stale, so only the latest one renders.
+  const token = ++navigation;
   try {
     await load();
   } catch (err) {
@@ -99,6 +99,7 @@ function removeQuestion(q) {
 }
 
 function editQuestion(q) {
+  navigation++;
   const draft = q
     ? { text: q.text, answer_type: q.answer_type, active: q.active, follow_ups: q.follow_ups.map(({ text, max_score }) => ({ text, max_score })) }
     : { text: '', answer_type: 'text', active: true, follow_ups: [] };
@@ -107,11 +108,13 @@ function editQuestion(q) {
   const move = (i, delta) => {
     const [item] = draft.follow_ups.splice(i, 1);
     draft.follow_ups.splice(i + delta, 0, item);
-    render();
+    render(`fu-${i + delta}-${delta < 0 ? 'up' : 'down'}`);
   };
 
   const save = async (event) => {
     event.preventDefault();
+    if (saveButton.disabled) return;
+    saveButton.disabled = true;
     const token = navigation;
     try {
       await api(q ? `/api/admin/questions/${q.id}` : '/api/admin/questions', { method: q ? 'PUT' : 'POST', body: draft });
@@ -119,31 +122,40 @@ function editQuestion(q) {
       await showQuestions();
     } catch (err) {
       if (token !== navigation) return;
+      saveButton.disabled = false;
       if (err.status === 401) showLogin('نشستت تموم شده، دوباره وارد شو.');
       else error.textContent = err.message;
     }
   };
 
+  const saveButton = h('button', { class: 'primary', type: 'submit' }, 'ذخیره');
+
   const followUpEditor = (f, i) => h('div', { class: 'follow-edit' },
     h('textarea', {
-      rows: 2, maxlength: 500, required: true, 'aria-label': `سوال تکمیلی ${faDigits(i + 1)}`, value: f.text,
+      id: `fu-${i}-text`, rows: 2, maxlength: 500, required: true, 'aria-label': `سوال تکمیلی ${faDigits(i + 1)}`, value: f.text,
       oninput: (event) => { f.text = event.target.value; },
     }),
     draft.answer_type === 'scale' && h('select', {
+      id: `fu-${i}-cond`,
       'aria-label': 'کی پرسیده بشه',
       onchange: (event) => { f.max_score = event.target.value ? Number(event.target.value) : null; },
     },
       h('option', { value: '', selected: f.max_score == null }, 'همیشه بپرس'),
       [1, 2, 3, 4].map((n) => h('option', { value: String(n), selected: f.max_score === n }, `فقط اگه امتیاز ${faDigits(n)} یا کمتر بود`))),
     h('div', { class: 'actions' },
-      h('button', { type: 'button', 'aria-label': 'بالاتر', disabled: i === 0, onclick: () => move(i, -1) }, '↑'),
-      h('button', { type: 'button', 'aria-label': 'پایین‌تر', disabled: i === draft.follow_ups.length - 1, onclick: () => move(i, 1) }, '↓'),
-      h('button', { type: 'button', class: 'danger', onclick: () => { draft.follow_ups.splice(i, 1); render(); } }, 'حذف')));
+      h('button', { id: `fu-${i}-up`, type: 'button', 'aria-label': 'بالاتر', disabled: i === 0, onclick: () => move(i, -1) }, '↑'),
+      h('button', { id: `fu-${i}-down`, type: 'button', 'aria-label': 'پایین‌تر', disabled: i === draft.follow_ups.length - 1, onclick: () => move(i, 1) }, '↓'),
+      h('button', {
+        id: `fu-${i}-del`, type: 'button', class: 'danger',
+        onclick: () => {
+          draft.follow_ups.splice(i, 1);
+          render(draft.follow_ups.length ? `fu-${Math.min(i, draft.follow_ups.length - 1)}-text` : 'add-fu');
+        },
+      }, 'حذف')));
 
   let firstRender = true;
-  function render() {
+  function render(focusId = document.activeElement?.id) {
     // Re-renders (type change, add/remove follow-up) must not steal focus; restore it by id when there is one.
-    const focusedId = document.activeElement?.id;
     layout(h('form', { class: 'card', onsubmit: save },
       h('h2', { tabindex: '-1', 'data-focus': firstRender || null }, q ? 'ویرایش سوال' : 'سوال جدید'),
       h('label', { for: 'q-text' }, 'متن سوال'),
@@ -158,12 +170,17 @@ function editQuestion(q) {
         'فعال (به کاربرها نشون داده بشه)'),
       h('h3', {}, 'سوال‌های تکمیلی'),
       draft.follow_ups.map(followUpEditor),
-      h('button', { type: 'button', onclick: () => { draft.follow_ups.push({ text: '', max_score: null }); render(); } }, '+ سوال تکمیلی'),
+      h('button', { id: 'add-fu', type: 'button', onclick: () => { draft.follow_ups.push({ text: '', max_score: null }); render(`fu-${draft.follow_ups.length - 1}-text`); } }, '+ سوال تکمیلی'),
       error,
       h('div', { class: 'actions' },
-        h('button', { class: 'primary', type: 'submit' }, 'ذخیره'),
+        saveButton,
         h('button', { class: 'ghost', type: 'button', onclick: () => guarded(showQuestions) }, 'انصراف'))));
-    if (!firstRender && focusedId) document.getElementById(focusedId)?.focus();
+    if (!firstRender && focusId) {
+      let el = document.getElementById(focusId);
+      // A moved item at the list edge has a disabled arrow; fall back to its text field.
+      if (el?.disabled) el = document.getElementById(focusId.replace(/-(up|down)$/, '-text'));
+      el?.focus();
+    }
     firstRender = false;
   }
 
