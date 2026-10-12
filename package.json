@@ -1,0 +1,20 @@
+{
+  "name": "qotd",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "test": "vitest run",
+    "db:migrate:local": "wrangler d1 migrations apply qotd --local",
+    "db:seed:local": "wrangler d1 execute qotd --local --file=seed.sql",
+    "db:migrate:remote": "wrangler d1 migrations apply qotd --remote",
+    "db:seed:remote": "wrangler d1 execute qotd --remote --file=seed.sql",
+    "icons": "node scripts/make-icons.mjs",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "^1.4.0",
+    "vitest": "^4.1.11",
+    "wrangler": "^4.149.0"
+  }
+}
