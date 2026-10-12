@@ -7,7 +7,8 @@ CREATE TABLE questions (
 );
 
 CREATE TABLE follow_ups (
-  id          INTEGER PRIMARY KEY,
+  -- AUTOINCREMENT: ids are never reused, so a client holding ids from before an admin edit is detected as stale.
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
   question_id INTEGER NOT NULL REFERENCES questions(id) ON DELETE CASCADE,
   text        TEXT NOT NULL,
   position    INTEGER NOT NULL,

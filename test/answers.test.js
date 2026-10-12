@@ -125,9 +125,8 @@ describe('POST /api/answers', () => {
 
   it('answers 409 and saves nothing when the question was edited after it was loaded', async () => {
     const qid = await addQuestion({ text: 'سوال', follow_ups: [{ text: 'چرا؟' }] });
+    // This question holds the highest follow-up id, so a re-inserted row would reuse it without AUTOINCREMENT.
     const [oldId] = await followUpIds(qid);
-    // Another question's follow-up takes the next id, so the re-inserted one cannot reuse the old id.
-    await addQuestion({ text: 'دیگه', follow_ups: [{ text: 'x' }] });
     const cookie = await loginCookie();
     const edit = await call(`/api/admin/questions/${qid}`, {
       method: 'PUT', cookie,
