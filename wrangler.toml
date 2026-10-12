@@ -1,0 +1,15 @@
+name = "qotd"
+main = "src/worker.js"
+compatibility_date = "2026-08-01"
+
+[assets]
+directory = "./public"
+not_found_handling = "none"
+run_worker_first = ["/api/*"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "qotd"
+# Replaced with the real id from `wrangler d1 create qotd` before the first deploy (see README).
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations"
