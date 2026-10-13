@@ -80,8 +80,8 @@ To ship later changes, run `npm run deploy` again. If you add a new file in
 `migrations/`, run `npm run db:migrate:remote` first. When you change files in `public/`, bump the `CACHE` name in `public/sw.js` (e.g. `qotd-v3` → `qotd-v4`) so installed apps pick up the new version.
 
 Changing `SESSION_SECRET` logs the admin out everywhere. Changing the VAPID
-keys turns everyone's reminders off; each person has to switch them on again in
-settings.
+keys turns everyone's reminders off; each person has to switch them off and then
+on again in settings (the browser keeps the old subscription otherwise).
 
 ### Adding daily reminders to an existing deployment
 
