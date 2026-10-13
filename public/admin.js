@@ -69,10 +69,15 @@ async function showQuestions() {
   const token = navigation;
   const { questions } = await api('/api/admin/questions');
   if (token !== navigation) return;
+  const reminderStatus = h('p', { class: 'muted', role: 'status' });
+  const reminderButton = h('button', { onclick: () => sendTestReminder(reminderButton, reminderStatus) }, 'یادآوری آزمایشی برای این گوشی');
   layout(
     h('div', { class: 'row' },
       h('h2', { tabindex: '-1', 'data-focus': true }, `سوال‌ها (${faDigits(questions.length)})`),
-      h('button', { class: 'primary', onclick: () => editQuestion(null) }, 'سوال جدید')),
+      h('div', { class: 'actions' },
+        reminderButton,
+        h('button', { class: 'primary', onclick: () => editQuestion(null) }, 'سوال جدید'))),
+    reminderStatus,
     questions.length === 0 && h('p', { class: 'muted' }, 'هنوز سوالی نیست.'),
     questions.map((q) => h('article', { class: q.active ? 'card' : 'card inactive' },
       h('p', { class: 'lead' }, q.text),
@@ -86,6 +91,32 @@ async function showQuestions() {
       h('div', { class: 'actions' },
         h('button', { onclick: () => editQuestion(q) }, 'ویرایش'),
         h('button', { class: 'danger', onclick: () => removeQuestion(q) }, 'حذف')))));
+}
+
+const NO_REMINDERS = 'این گوشی هنوز یادآوری رو روشن نکرده';
+
+// Sends one reminder now to the user app on this same phone and browser (same origin, so its device id is readable here).
+async function sendTestReminder(button, status) {
+  let deviceId = null;
+  try {
+    deviceId = JSON.parse(localStorage.getItem('qotd.profile'))?.deviceId ?? null;
+  } catch { /* storage blocked: treat as no profile */ }
+  if (!deviceId) {
+    status.textContent = NO_REMINDERS;
+    return;
+  }
+  button.disabled = true;
+  status.textContent = '';
+  try {
+    const { sent, failed } = await api('/api/admin/push/test', { method: 'POST', body: { device_id: deviceId } });
+    if (sent === 0 && failed === 0) status.textContent = NO_REMINDERS;
+    else status.textContent = `فرستاده شد: ${faDigits(sent)}${failed ? ` · ناموفق: ${faDigits(failed)}` : ''}`;
+  } catch (err) {
+    if (err.status === 401) showLogin('نشستت تموم شده، دوباره وارد شو.');
+    else status.textContent = err.message;
+  } finally {
+    button.disabled = false;
+  }
 }
 
 function removeQuestion(q) {
