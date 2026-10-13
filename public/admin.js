@@ -15,6 +15,7 @@ function layout(...children) {
     h('header', { class: 'bar wide' },
       h('h1', {}, 'پنل ادمین'),
       h('nav', {},
+        h('a', { href: '/' }, 'برگشت به برنامه'),
         tabButton('questions', 'سوال‌ها', showQuestions),
         tabButton('answers', 'جواب‌ها', showAnswers),
         h('button', { class: 'ghost', onclick: logout }, 'خروج'))),
@@ -40,7 +41,7 @@ function showLogin(message = '') {
   navigation++;
   const password = h('input', { type: 'password', id: 'password', required: true, autocomplete: 'current-password' });
   const error = h('p', { class: 'error', role: 'alert' }, message);
-  root.replaceChildren(h('main', { class: 'screen' }, h('form', {
+  root.replaceChildren(h('main', { class: 'screen' }, h('a', { href: '/' }, 'برگشت به برنامه'), h('form', {
     class: 'card',
     onsubmit: async (event) => {
       event.preventDefault();

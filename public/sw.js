@@ -1,5 +1,5 @@
 // Caches the app shell so the installed app opens offline. API calls and the admin panel always go to the network.
-const CACHE = 'qotd-v3';
+const CACHE = 'qotd-v4';
 const SHELL = [
   '/', '/app.js', '/ui.js', '/reminders.js', '/shared/questions.js', '/styles.css', '/manifest.webmanifest',
   '/fonts/Vazirmatn.woff2', '/icons/icon-192.png',
@@ -27,7 +27,7 @@ self.addEventListener('fetch', (event) => {
 
   // Stale-while-revalidate: answer from the cache at once, refresh it in the background.
   event.respondWith(caches.open(CACHE).then(async (cache) => {
-    const cached = await cache.match(event.request);
+    const cached = await cache.match(event.request, event.request.mode === 'navigate' ? { ignoreSearch: true } : undefined);
     const fresh = fetch(event.request).then((response) => {
       if (response.ok) cache.put(event.request, response.clone());
       return response;
@@ -47,6 +47,7 @@ self.addEventListener('push', (event) => {
     icon: '/icons/icon-192.png',
     badge: '/icons/icon-192.png',
     tag: 'qotd-reminder',
+    renotify: true,
     lang: 'fa',
     dir: 'rtl',
     data: { url: '/?new=1' },

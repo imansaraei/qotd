@@ -316,7 +316,7 @@ document.addEventListener('visibilitychange', () => {
   }
   const away = hiddenAt === null ? 0 : Date.now() - hiddenAt;
   hiddenAt = null;
-  if (away >= RESUME_AFTER_MS && mayReplaceOnResume()) showQuestion();
+  if (away >= RESUME_AFTER_MS && navigator.onLine !== false && mayReplaceOnResume()) showQuestion();
 });
 
 if ('serviceWorker' in navigator) {
