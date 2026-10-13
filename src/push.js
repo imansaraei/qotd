@@ -76,6 +76,13 @@ async function deliver(env, items, now) {
   return tally;
 }
 
+// The admin's "test reminder": one push to each of the device's subscriptions now. last_sent is not touched,
+// so the scheduled reminders still go out.
+export async function sendTestReminder(env, deviceId, now = Date.now()) {
+  const subs = await listSubscriptions(env.DB, { deviceId });
+  return deliver(env, subs.map((sub) => ({ sub, slot: null })), now);
+}
+
 let warnedUnconfigured = false;
 
 export async function sendDueReminders(env, date) {

@@ -1,6 +1,6 @@
 import { env, createExecutionContext, createScheduledController, waitOnExecutionContext } from 'cloudflare:test';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { addSubscription, getSubscription } from './helpers.js';
+import { call, loginCookie, addSubscription, getSubscription } from './helpers.js';
 import worker from '../src/worker.js';
 import { vapidAuthorization, sendDueReminders, fromBase64url } from '../src/push.js';
 
@@ -124,5 +124,154 @@ describe('sendDueReminders', () => {
     await waitOnExecutionContext(ctx);
     expect(fetchSpy).toHaveBeenCalledTimes(1);
     expect((await getSubscription(FCM)).last_sent).toBe('2026-10-13 10');
+  });
+});
+
+const KEYS = { p256dh: 'BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM', auth: 'tBHItJI5svbpez7KI4CCXg' };
+const subscribeBody = (overrides = {}) => ({
+  device_id: 'device-1',
+  timezone: 'Asia/Tehran',
+  subscription: { endpoint: FCM, keys: KEYS },
+  ...overrides,
+});
+const unconfiguredEnv = () => ({ ...env, VAPID_PUBLIC_KEY: '', DB: env.DB });
+const countRows = async () => (await env.DB.prepare('SELECT COUNT(*) AS n FROM push_subscriptions').first()).n;
+
+describe('GET /api/push/config', () => {
+  it('returns the public key', async () => {
+    const r = await call('/api/push/config');
+    expect(r.status).toBe(200);
+    expect(r.data).toEqual({ publicKey: env.VAPID_PUBLIC_KEY });
+  });
+
+  it('answers 503 when push is not configured', async () => {
+    const r = await call('/api/push/config', { env: unconfiguredEnv() });
+    expect(r.status).toBe(503);
+    expect(r.data.error).toBeTypeOf('string');
+  });
+});
+
+describe('POST /api/push/subscribe', () => {
+  it('stores a new subscription', async () => {
+    const r = await call('/api/push/subscribe', { method: 'POST', body: subscribeBody({ device_id: ' device-1 ' }) });
+    expect(r.status).toBe(201);
+    expect(await getSubscription(FCM)).toMatchObject({
+      endpoint: FCM, device_id: 'device-1', timezone: 'Asia/Tehran', p256dh: KEYS.p256dh, auth: KEYS.auth, last_sent: null,
+    });
+  });
+
+  it('updates a known endpoint and keeps last_sent', async () => {
+    await addSubscription({ endpoint: FCM, device_id: 'old-device', timezone: 'Europe/London', last_sent: '2026-10-13 10' });
+    const r = await call('/api/push/subscribe', { method: 'POST', body: subscribeBody() });
+    expect(r.status).toBe(201);
+    expect(await getSubscription(FCM)).toMatchObject({ device_id: 'device-1', timezone: 'Asia/Tehran', last_sent: '2026-10-13 10' });
+    expect(await countRows()).toBe(1);
+  });
+
+  it('accepts every known push service', async () => {
+    for (const endpoint of [APPLE, MOZILLA, 'https://wns2-par02p.notify.windows.com/w/?token=abc']) {
+      const r = await call('/api/push/subscribe', { method: 'POST', body: subscribeBody({ subscription: { endpoint, keys: KEYS } }) });
+      expect(r.status, endpoint).toBe(201);
+    }
+    expect(await countRows()).toBe(3);
+  });
+
+  it('rejects invalid input', async () => {
+    const withEndpoint = (endpoint) => ({ subscription: { endpoint, keys: KEYS } });
+    const cases = [
+      { timezone: 'Mars/Olympus' },
+      { timezone: undefined },
+      { device_id: '' },
+      { device_id: 'x'.repeat(65) },
+      withEndpoint('http://fcm.googleapis.com/fcm/send/a'),
+      withEndpoint('https://evil.example/fcm/send/a'),
+      withEndpoint('https://fcm.googleapis.com.evil.example/a'),
+      withEndpoint('https://push.apple.com.evil.example/a'),
+      withEndpoint('https://fcm.googleapis.com:8443/a'),
+      withEndpoint('not a url'),
+      { subscription: { endpoint: FCM } },
+      { subscription: { endpoint: FCM, keys: { p256dh: KEYS.p256dh, auth: '' } } },
+      { subscription: { endpoint: FCM, keys: { p256dh: 'a+b/c', auth: KEYS.auth } } },
+      { subscription: { endpoint: FCM, keys: { p256dh: 'x'.repeat(201), auth: KEYS.auth } } },
+    ];
+    for (const override of cases) {
+      const r = await call('/api/push/subscribe', { method: 'POST', body: subscribeBody(override) });
+      expect(r.status, JSON.stringify(override)).toBe(400);
+      expect(r.data.error).toBeTypeOf('string');
+    }
+    expect((await call('/api/push/subscribe', { method: 'POST', raw: 'nope' })).status).toBe(400);
+    expect(await countRows()).toBe(0);
+  });
+
+  it('answers 503 when push is not configured', async () => {
+    const r = await call('/api/push/subscribe', { method: 'POST', body: subscribeBody(), env: unconfiguredEnv() });
+    expect(r.status).toBe(503);
+    expect(await countRows()).toBe(0);
+  });
+
+  it('refuses new endpoints beyond 500 subscriptions but still updates known ones', async () => {
+    await env.DB.prepare(`
+      WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 500)
+      INSERT INTO push_subscriptions (endpoint, device_id, p256dh, auth, timezone, last_sent, created_at)
+      SELECT 'https://fcm.googleapis.com/fcm/send/filler-' || i, 'filler', 'k', 'a', 'UTC', NULL, '2026-10-01T00:00:00.000Z' FROM n`).run();
+    expect(await countRows()).toBe(500);
+
+    expect((await call('/api/push/subscribe', { method: 'POST', body: subscribeBody() })).status).toBe(503);
+    const known = subscribeBody({ subscription: { endpoint: 'https://fcm.googleapis.com/fcm/send/filler-7', keys: KEYS } });
+    expect((await call('/api/push/subscribe', { method: 'POST', body: known })).status).toBe(201);
+    expect(await countRows()).toBe(500);
+  });
+});
+
+describe('POST /api/push/unsubscribe', () => {
+  it('removes the subscription, and succeeds for unknown endpoints too', async () => {
+    await addSubscription({ endpoint: FCM });
+    expect((await call('/api/push/unsubscribe', { method: 'POST', body: { endpoint: FCM } })).status).toBe(200);
+    expect(await getSubscription(FCM)).toBeNull();
+    expect((await call('/api/push/unsubscribe', { method: 'POST', body: { endpoint: FCM } })).status).toBe(200);
+  });
+
+  it('rejects a missing endpoint', async () => {
+    expect((await call('/api/push/unsubscribe', { method: 'POST', body: {} })).status).toBe(400);
+  });
+});
+
+describe('POST /api/admin/push/test', () => {
+  let fetchSpy;
+
+  beforeEach(() => {
+    fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(null, { status: 201 }));
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('needs an admin session', async () => {
+    const r = await call('/api/admin/push/test', { method: 'POST', body: { device_id: 'device-1' } });
+    expect(r.status).toBe(401);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("sends one reminder to each of that device's subscriptions only, without touching last_sent", async () => {
+    await addSubscription({ endpoint: FCM, device_id: 'device-1' });
+    await addSubscription({ endpoint: APPLE, device_id: 'device-1', last_sent: '2026-10-13 10' });
+    await addSubscription({ endpoint: MOZILLA, device_id: 'device-2' });
+    const cookie = await loginCookie();
+
+    const r = await call('/api/admin/push/test', { method: 'POST', cookie, body: { device_id: 'device-1' } });
+    expect(r.status).toBe(200);
+    expect(r.data).toEqual({ sent: 2, failed: 0, removed: 0 });
+    expect(fetchSpy.mock.calls.map(([url]) => url).sort()).toEqual([APPLE, FCM].sort());
+    expect((await getSubscription(FCM)).last_sent).toBeNull();
+    expect((await getSubscription(APPLE)).last_sent).toBe('2026-10-13 10');
+  });
+
+  it('reports zero for a device without reminders and validates the device id', async () => {
+    const cookie = await loginCookie();
+    expect((await call('/api/admin/push/test', { method: 'POST', cookie, body: { device_id: 'nobody' } })).data)
+      .toEqual({ sent: 0, failed: 0, removed: 0 });
+    expect((await call('/api/admin/push/test', { method: 'POST', cookie, body: {} })).status).toBe(400);
+    expect((await call('/api/admin/push/test', { method: 'POST', cookie, body: { device_id: 'x' }, env: unconfiguredEnv() })).status).toBe(503);
   });
 });

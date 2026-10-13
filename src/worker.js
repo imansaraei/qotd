@@ -1,9 +1,10 @@
 import { fail } from './http.js';
 import { publicRoutes } from './routes/public.js';
+import { pushRoutes } from './routes/push.js';
 import { adminRoutes } from './routes/admin.js';
 import { sendDueReminders } from './push.js';
 
-const routes = [...publicRoutes, ...adminRoutes];
+const routes = [...publicRoutes, ...pushRoutes, ...adminRoutes];
 
 export default {
   async fetch(request, env) {

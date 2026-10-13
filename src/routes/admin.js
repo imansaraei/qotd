@@ -2,6 +2,7 @@ import { json, fail, readJson } from '../http.js';
 import { isAdmin, checkPassword, createSessionCookie, clearSessionCookie } from '../auth.js';
 import { parseQuestionInput } from '../validate.js';
 import { listQuestions, createQuestion, updateQuestion, deleteQuestion, listAnswers, listPeople } from '../db.js';
+import { pushConfigured, sendTestReminder, PUSH_UNAVAILABLE } from '../push.js';
 
 const requireAdmin = async ({ request, env }) =>
   (await isAdmin(request, env.SESSION_SECRET)) ? null : fail(401, 'اول وارد شو.');
@@ -14,6 +15,7 @@ export const adminRoutes = [
   { method: 'PUT', pattern: /^\/api\/admin\/questions\/(\d+)$/, guard: requireAdmin, handler: putQuestion },
   { method: 'DELETE', pattern: /^\/api\/admin\/questions\/(\d+)$/, guard: requireAdmin, handler: removeQuestion },
   { method: 'GET', pattern: /^\/api\/admin\/answers$/, guard: requireAdmin, handler: getAnswers },
+  { method: 'POST', pattern: /^\/api\/admin\/push\/test$/, guard: requireAdmin, handler: testPush },
 ];
 
 async function login({ request, env }) {
@@ -54,4 +56,12 @@ async function getAnswers({ env, url }) {
   const sort = url.searchParams.get('sort') === 'asc' ? 'asc' : 'desc';
   const [answers, people] = await Promise.all([listAnswers(env.DB, { person, sort }), listPeople(env.DB)]);
   return json({ answers, people });
+}
+
+async function testPush({ request, env }) {
+  if (!pushConfigured(env)) return fail(503, PUSH_UNAVAILABLE);
+  const body = await readJson(request);
+  const deviceId = typeof body?.device_id === 'string' ? body.device_id.trim() : '';
+  if (!deviceId || deviceId.length > 64) return fail(400, 'شناسه دستگاه نامعتبره.');
+  return json(await sendTestReminder(env, deviceId));
 }

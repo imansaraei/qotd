@@ -107,3 +107,22 @@ export async function deleteSubscription(db, endpoint) {
   const { meta } = await db.prepare('DELETE FROM push_subscriptions WHERE endpoint = ?').bind(endpoint).run();
   return meta.changes > 0;
 }
+
+// Insert, or update an endpoint seen before. last_sent and created_at are kept, so a re-subscribe never repeats a reminder.
+export async function upsertSubscription(db, s) {
+  await db
+    .prepare(`INSERT INTO push_subscriptions (endpoint, device_id, p256dh, auth, timezone, last_sent, created_at)
+              VALUES (?, ?, ?, ?, ?, NULL, ?)
+              ON CONFLICT (endpoint) DO UPDATE SET
+                device_id = excluded.device_id, p256dh = excluded.p256dh, auth = excluded.auth, timezone = excluded.timezone`)
+    .bind(s.endpoint, s.device_id, s.p256dh, s.auth, s.timezone, new Date().toISOString())
+    .run();
+}
+
+export async function subscriptionExists(db, endpoint) {
+  return (await db.prepare('SELECT 1 FROM push_subscriptions WHERE endpoint = ?').bind(endpoint).first()) !== null;
+}
+
+export async function countSubscriptions(db) {
+  return (await db.prepare('SELECT COUNT(*) AS n FROM push_subscriptions').first()).n;
+}
