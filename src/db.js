@@ -89,3 +89,21 @@ export async function listPeople(db) {
     .all();
   return results.map((r) => r.name);
 }
+
+const SUBSCRIPTION_COLUMNS = 'endpoint, device_id, p256dh, auth, timezone, last_sent, created_at';
+
+export async function listSubscriptions(db, { deviceId } = {}) {
+  const statement = deviceId
+    ? db.prepare(`SELECT ${SUBSCRIPTION_COLUMNS} FROM push_subscriptions WHERE device_id = ? ORDER BY created_at, endpoint`).bind(deviceId)
+    : db.prepare(`SELECT ${SUBSCRIPTION_COLUMNS} FROM push_subscriptions ORDER BY created_at, endpoint`);
+  return (await statement.all()).results;
+}
+
+export async function markSubscriptionSent(db, endpoint, slotKey) {
+  await db.prepare('UPDATE push_subscriptions SET last_sent = ? WHERE endpoint = ?').bind(slotKey, endpoint).run();
+}
+
+export async function deleteSubscription(db, endpoint) {
+  const { meta } = await db.prepare('DELETE FROM push_subscriptions WHERE endpoint = ?').bind(endpoint).run();
+  return meta.changes > 0;
+}

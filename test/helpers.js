@@ -46,3 +46,19 @@ export async function loginCookie() {
   const r = await call('/api/admin/login', { method: 'POST', body: { password: 'test-password' } });
   return r.headers.get('set-cookie').split(';')[0];
 }
+
+export async function addSubscription({
+  endpoint, device_id = 'device-1', timezone = 'Asia/Tehran', last_sent = null,
+  p256dh = 'BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM', auth = 'tBHItJI5svbpez7KI4CCXg',
+  created_at = new Date().toISOString(),
+}) {
+  await testEnv.DB
+    .prepare(`INSERT INTO push_subscriptions (endpoint, device_id, p256dh, auth, timezone, last_sent, created_at)
+              VALUES (?, ?, ?, ?, ?, ?, ?)`)
+    .bind(endpoint, device_id, p256dh, auth, timezone, last_sent, created_at)
+    .run();
+}
+
+export async function getSubscription(endpoint) {
+  return testEnv.DB.prepare('SELECT * FROM push_subscriptions WHERE endpoint = ?').bind(endpoint).first();
+}

@@ -13,3 +13,12 @@ binding = "DB"
 database_name = "qotd"
 database_id = "e0bd53cf-0a69-4706-8062-3e1c3f91c37f"
 migrations_dir = "migrations"
+
+[vars]
+# Web Push (VAPID) public key from `node scripts/make-vapid.mjs`. Empty = reminders off (push routes answer 503).
+VAPID_PUBLIC_KEY = ""
+VAPID_SUBJECT = "https://relosdraft.imansaraei.com"
+
+[triggers]
+# Every 15 minutes, so zones with :30 and :45 offsets (Asia/Tehran is +03:30) hit 10:00 and 22:00 exactly.
+crons = ["*/15 * * * *"]

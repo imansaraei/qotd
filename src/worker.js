@@ -1,6 +1,7 @@
 import { fail } from './http.js';
 import { publicRoutes } from './routes/public.js';
 import { adminRoutes } from './routes/admin.js';
+import { sendDueReminders } from './push.js';
 
 const routes = [...publicRoutes, ...adminRoutes];
 
@@ -20,5 +21,10 @@ export default {
       }
     }
     return fail(404, 'پیدا نشد.');
+  },
+
+  // Cron trigger (wrangler.toml [triggers]): every 15 minutes, send the reminders that are due.
+  scheduled(controller, env, ctx) {
+    ctx.waitUntil(sendDueReminders(env, new Date(controller.scheduledTime)));
   },
 };
