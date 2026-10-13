@@ -1,7 +1,7 @@
 // Caches the app shell so the installed app opens offline. API calls and the admin panel always go to the network.
 const CACHE = 'qotd-v3';
 const SHELL = [
-  '/', '/app.js', '/ui.js', '/shared/questions.js', '/styles.css', '/manifest.webmanifest',
+  '/', '/app.js', '/ui.js', '/reminders.js', '/shared/questions.js', '/styles.css', '/manifest.webmanifest',
   '/fonts/Vazirmatn.woff2', '/icons/icon-192.png',
 ];
 
