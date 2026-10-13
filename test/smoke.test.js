@@ -11,6 +11,6 @@ describe('worker', () => {
 
   it('has the schema applied', async () => {
     const { results } = await env.DB.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all();
-    expect(results.map((r) => r.name)).toEqual(expect.arrayContaining(['questions', 'follow_ups', 'answers']));
+    expect(results.map((r) => r.name)).toEqual(expect.arrayContaining(['questions', 'follow_ups', 'answers', 'push_subscriptions']));
   });
 });
