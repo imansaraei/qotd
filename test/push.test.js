@@ -75,12 +75,27 @@ describe('sendDueReminders', () => {
     const [url, init] = fetchSpy.mock.calls[0];
     expect(url).toBe(FCM);
     expect(init.method).toBe('POST');
-    expect(init.body).toBeUndefined();
+    expect(init.body).toBe('');
     expect(init.headers).toMatchObject({ TTL: '14400', Urgency: 'high', 'Content-Length': '0' });
     expect(decodeJson(parseAuthorization(init.headers.Authorization).claims).aud).toBe('https://fcm.googleapis.com');
 
     expect((await getSubscription(FCM)).last_sent).toBe('2026-10-13 10');
     expect((await getSubscription(APPLE)).last_sent).toBeNull();
+  });
+
+  it('sends nothing, and never logs the secret, when the VAPID private key is malformed', async () => {
+    await addSubscription({ endpoint: FCM, timezone: 'Asia/Tehran' });
+    const logged = [];
+    const record = (...args) => logged.push(args.map(String).join(' '));
+    vi.spyOn(console, 'error').mockImplementation(record);
+    vi.spyOn(console, 'warn').mockImplementation(record);
+
+    const result = await sendDueReminders({ ...env, VAPID_PRIVATE_KEY: 'MHcCAQEEIBnotjson' }, TEHRAN_10);
+
+    expect(result.sent).toBe(0);
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(logged.join('\n')).toContain('VAPID_PRIVATE_KEY is not a valid JWK');
+    expect(logged.join('\n')).not.toContain('MHcCAQ');
   });
 
   it('sends nothing on a second run in the same local hour', async () => {
