@@ -16,7 +16,7 @@ migrations_dir = "migrations"
 
 [vars]
 # Web Push (VAPID) public key from `node scripts/make-vapid.mjs`. Empty = reminders off (push routes answer 503).
-VAPID_PUBLIC_KEY = ""
+VAPID_PUBLIC_KEY = "BGLEbxJMDB8tkcE8WAXxlJBzTGFsPMqrAX45PpVmPU_ZJnPFDHl2mFav-Ynq7OPg7P4Oz-wvIRtZk66d1kSIC1I"
 VAPID_SUBJECT = "https://relosdraft.imansaraei.com"
 
 [triggers]
