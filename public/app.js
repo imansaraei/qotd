@@ -1,9 +1,13 @@
 import { h, api, faDigits, faDate, OfflineError } from './ui.js';
 import { fill, visibleFollowUps } from './shared/questions.js';
+import { reminderSupport, notificationPermission, isSubscribed, enableReminders, disableReminders, refreshSubscription } from './reminders.js';
 
 const root = document.getElementById('app');
 const PROFILE_KEY = 'qotd.profile';
 const LAST_QUESTION_KEY = 'qotd.lastQuestion';
+const REMINDER_ASKED_KEY = 'qotd.reminderAsked';
+// Coming back to the app after at least this long shows a new question.
+const RESUME_AFTER_MS = 60 * 1000;
 
 // localStorage can throw (private mode, blocked storage); the app still works for this visit.
 const storage = {
@@ -16,12 +20,16 @@ const storage = {
 };
 
 let profile = storage.get(PROFILE_KEY);
+const hasProfile = () => Boolean(profile?.deviceId && profile.name && profile.partner);
 
 // Incremented on every screen change; async loaders ignore their result if the user has moved on.
 let navigation = 0;
 
 // True while an answer is being sent; every button on the screen is disabled so navigation can't drop the result.
 let submitting = false;
+
+// What is on screen ('setup' | 'loading' | 'question' | 'done' | 'history' | 'error'); 'question' also holds its state.
+let view = { name: 'setup' };
 
 function header() {
   return h('header', { class: 'bar' },
@@ -39,6 +47,7 @@ function screen(...children) {
 }
 
 function showError(err, retry) {
+  view = { name: 'error' };
   screen(h('div', { class: 'card' },
     h('p', { tabindex: '-1', 'data-focus': true }, err instanceof OfflineError ? 'اینترنت وصل نیست. وقتی وصل شدی دوباره امتحان کن.' : err.message),
     h('button', { class: 'primary', onclick: retry }, 'دوباره')));
@@ -48,6 +57,7 @@ function showSetup(editing = false) {
   const name = h('input', { id: 'name', required: true, maxlength: 40, autocomplete: 'given-name', value: profile?.name ?? '' });
   const partner = h('input', { id: 'partner', required: true, maxlength: 40, value: profile?.partner ?? '' });
   const error = h('p', { class: 'error', role: 'alert' });
+  view = { name: 'setup' };
   screen(h('form', {
     class: 'card',
     onsubmit: (event) => {
@@ -67,10 +77,13 @@ function showSetup(editing = false) {
     h('label', { for: 'partner' }, 'اسم پارتنرت'), partner,
     error,
     h('button', { class: 'primary', type: 'submit' }, editing ? 'ذخیره' : 'شروع'),
-    editing && h('button', { class: 'ghost', type: 'button', onclick: showQuestion }, 'انصراف')));
+    editing && h('button', { class: 'ghost', type: 'button', onclick: showQuestion }, 'انصراف')),
+  editing && reminderSettings(),
+  editing && h('p', { class: 'muted' }, h('a', { class: 'muted', href: '/admin' }, 'پنل ادمین')));
 }
 
 async function showQuestion() {
+  view = { name: 'loading' };
   screen(h('p', { class: 'muted', tabindex: '-1', 'data-focus': true }, 'در حال آوردن سوال…'));
   const token = navigation;
   try {
@@ -128,6 +141,7 @@ function ask(state) {
     },
   }, isLast ? 'ثبت' : 'بعدی');
 
+  view = { name: 'question', state };
   screen(h('section', { class: 'card' },
     all.length > 1 && h('div', { class: 'dots', 'aria-hidden': 'true' }, all.map((_, i) => h('span', { class: i <= state.step ? 'on' : null }))),
     h('p', { class: 'question', tabindex: '-1', 'data-focus': !!step.scale || null }, fill(step.text, profile)),
@@ -174,14 +188,97 @@ async function submit(state, button, error) {
 }
 
 function showDone() {
+  view = { name: 'done' };
   screen(h('section', { class: 'card center' },
     h('p', { class: 'question', tabindex: '-1', 'data-focus': true }, 'ممنون! جوابت ثبت شد 💛'),
     h('div', { class: 'actions' },
       h('button', { class: 'primary', onclick: showQuestion }, 'یه سوال دیگه'),
-      h('button', { onclick: showHistory }, 'جواب‌های من'))));
+      h('button', { onclick: showHistory }, 'جواب‌های من'))),
+  reminderCard());
+}
+
+const INSTALL_HINT = 'برای یادآوری، اول برنامه رو به صفحه اصلی اضافه کن';
+
+// Asked once, on the done screen: either answer (or seeing the install hint) sets qotd.reminderAsked.
+function reminderCard() {
+  if (storage.get(REMINDER_ASKED_KEY)) return null;
+  const support = reminderSupport();
+  if (support === 'ios-needs-install') {
+    storage.set(REMINDER_ASKED_KEY, true);
+    return h('section', { class: 'card' }, h('p', { class: 'lead' }, INSTALL_HINT));
+  }
+  if (support !== 'supported' || notificationPermission() !== 'default') return null;
+
+  const message = h('p', { class: 'error', role: 'alert' });
+  const yes = h('button', {
+    class: 'primary',
+    onclick: async () => {
+      storage.set(REMINDER_ASKED_KEY, true);
+      yes.disabled = no.disabled = true;
+      message.textContent = '';
+      try {
+        await enableReminders(profile.deviceId);
+        card.replaceChildren(h('p', { class: 'lead', role: 'status' }, 'یادآوری روشن شد ✓ هر روز ساعت ۱۰ صبح و ۱۰ شب.'));
+      } catch (err) {
+        message.textContent = err.message;
+        yes.disabled = no.disabled = false;
+      }
+    },
+  }, 'آره');
+  const no = h('button', { class: 'ghost', onclick: () => { storage.set(REMINDER_ASKED_KEY, true); card.remove(); } }, 'نه، ممنون');
+  const card = h('section', { class: 'card' },
+    h('p', { class: 'lead' }, 'یادآوری روزانه بفرستم؟ (۱۰ صبح و ۱۰ شب)'),
+    message,
+    h('div', { class: 'actions' }, yes, no));
+  return card;
+}
+
+// The reminder switch on the settings screen.
+function reminderSettings() {
+  const support = reminderSupport();
+  if (support === 'unsupported') return null;
+  if (support === 'ios-needs-install') return h('section', { class: 'card' }, h('p', { class: 'muted' }, INSTALL_HINT));
+
+  const toggle = h('input', { type: 'checkbox', role: 'switch', id: 'reminders', disabled: true });
+  const hint = h('p', { class: 'hint' });
+  const message = h('p', { class: 'error', role: 'alert' });
+  const blocked = () => {
+    if (notificationPermission() !== 'denied') return false;
+    toggle.checked = false;
+    toggle.disabled = true;
+    hint.textContent = 'اجازه‌ی اعلان رو از تنظیمات گوشی بده';
+    return true;
+  };
+
+  toggle.addEventListener('change', async () => {
+    const on = toggle.checked;
+    toggle.disabled = true;
+    message.textContent = '';
+    try {
+      if (on) await enableReminders(profile.deviceId);
+      else await disableReminders();
+    } catch (err) {
+      toggle.checked = !on;
+      message.textContent = err.message;
+    }
+    if (!blocked()) toggle.disabled = false;
+  });
+
+  if (!blocked()) {
+    isSubscribed()
+      .then((on) => { toggle.checked = on; })
+      .catch(() => {})
+      .finally(() => { toggle.disabled = false; });
+  }
+
+  return h('section', { class: 'card' },
+    h('label', { class: 'check', for: 'reminders' }, toggle, 'یادآوری روزانه (۱۰ صبح و ۱۰ شب)'),
+    hint,
+    message);
 }
 
 async function showHistory() {
+  view = { name: 'history' };
   screen(h('p', { class: 'muted', tabindex: '-1', 'data-focus': true }, 'در حال بارگذاری…'));
   const token = navigation;
   try {
@@ -201,7 +298,39 @@ async function showHistory() {
   }
 }
 
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js');
+function hasDraft(state) {
+  return state.main.trim() !== '' || Object.values(state.followUps).some((answer) => answer.trim() !== '');
+}
 
-if (profile?.deviceId && profile.name && profile.partner) showQuestion();
+// Coming back to the app shows a new question, unless that would throw away something typed or being edited.
+function mayReplaceOnResume() {
+  if (!hasProfile() || submitting || view.name === 'setup') return false;
+  return !(view.name === 'question' && hasDraft(view.state));
+}
+
+let hiddenAt = null;
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') {
+    hiddenAt = Date.now();
+    return;
+  }
+  const away = hiddenAt === null ? 0 : Date.now() - hiddenAt;
+  hiddenAt = null;
+  if (away >= RESUME_AFTER_MS && navigator.onLine !== false && mayReplaceOnResume()) showQuestion();
+});
+
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('/sw.js')
+    .then(() => (hasProfile() ? refreshSubscription(profile.deviceId) : null))
+    .catch(() => {});
+  // The reminder was tapped while the app was open: the user asked for a new question, so any draft goes.
+  navigator.serviceWorker.addEventListener('message', (event) => {
+    if (event.data?.type === 'new-question' && hasProfile() && !submitting) showQuestion();
+  });
+}
+
+if (hasProfile()) showQuestion();
 else showSetup();
+
+// Opened from a reminder: the start above already loads a new question; drop ?new=1 so a reload stays clean.
+if (new URLSearchParams(location.search).has('new')) history.replaceState(null, '', '/');

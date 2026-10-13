@@ -8,5 +8,6 @@ beforeEach(async () => {
     env.DB.prepare('DELETE FROM answers'),
     env.DB.prepare('DELETE FROM follow_ups'),
     env.DB.prepare('DELETE FROM questions'),
+    env.DB.prepare('DELETE FROM push_subscriptions'),
   ]);
 });

@@ -1,2 +1,6 @@
 ADMIN_PASSWORD=change-me
 SESSION_SECRET=any-long-random-string-for-local-dev
+# Optional: daily reminders. Run `node scripts/make-vapid.mjs` and replace these two lines
+# with the two .dev.vars lines it prints (keep the single quotes around the JSON).
+# VAPID_PUBLIC_KEY=
+# VAPID_PRIVATE_KEY='{"kty":"EC","crv":"P-256","x":"…","y":"…","d":"…"}'

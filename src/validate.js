@@ -1,4 +1,5 @@
 import { fill, visibleFollowUps } from '../public/shared/questions.js';
+import { isValidTimeZone } from './schedule.js';
 
 const MAX_NAME = 40;
 const MAX_ANSWER = 2000;
@@ -75,4 +76,37 @@ export function parseQuestionInput(body) {
   }
 
   return { value: { text, answer_type: body.answer_type, active: body.active !== false, follow_ups: followUps } };
+}
+
+// The cron POSTs to every stored endpoint, so only the browsers' real push services are accepted.
+const PUSH_HOSTS = ['fcm.googleapis.com', 'updates.push.services.mozilla.com'];
+const PUSH_HOST_SUFFIXES = ['.push.apple.com', '.notify.windows.com'];
+const MAX_ENDPOINT = 1000;
+const MAX_KEY = 200;
+
+export function isPushEndpoint(value) {
+  if (typeof value !== 'string' || value.length > MAX_ENDPOINT) return false;
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== 'https:' || url.port || url.username || url.password) return false;
+  return PUSH_HOSTS.includes(url.hostname) || PUSH_HOST_SUFFIXES.some((suffix) => url.hostname.endsWith(suffix));
+}
+
+const isKey = (value) => typeof value === 'string' && value.length <= MAX_KEY && /^[\w-]+={0,2}$/.test(value);
+
+// Validates POST /api/push/subscribe: { device_id, timezone, subscription: { endpoint, keys: { p256dh, auth } } }.
+export function parseSubscription(body) {
+  if (!body) return { error: 'درخواست نامعتبره.' };
+  const deviceId = clean(body.device_id);
+  if (!deviceId || deviceId.length > 64) return { error: 'شناسه دستگاه نامعتبره.' };
+  if (!isValidTimeZone(body.timezone)) return { error: 'منطقه‌ی زمانی نامعتبره.' };
+  const subscription = body.subscription;
+  if (!isPushEndpoint(subscription?.endpoint)) return { error: 'آدرس اعلان نامعتبره.' };
+  const { p256dh, auth } = subscription.keys ?? {};
+  if (!isKey(p256dh) || !isKey(auth)) return { error: 'کلیدهای اعلان نامعتبرن.' };
+  return { value: { endpoint: subscription.endpoint, device_id: deviceId, timezone: body.timezone, p256dh, auth } };
 }

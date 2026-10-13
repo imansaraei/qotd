@@ -102,3 +102,33 @@ button.icon { min-width: 44px; padding: 0; background: transparent; border: none
 .filters select { width: auto; min-width: 10rem; }
 .answers-grid { display: grid; gap: 16px; }
 @media (min-width: 900px) { .answers-grid { grid-template-columns: 1fr 1fr; } }
+
+/* Reminder switch (settings) */
+input[role='switch'] {
+  appearance: none;
+  flex: none;
+  position: relative;
+  width: 52px;
+  height: 32px;
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  background: var(--border);
+  cursor: pointer;
+  transition: background 0.2s;
+}
+input[role='switch']::before {
+  content: '';
+  position: absolute;
+  inset-block-start: 3px;
+  inset-inline-start: 3px;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--card);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.25);
+  transition: inset-inline-start 0.2s;
+}
+input[role='switch']:checked { background: var(--accent); }
+input[role='switch']:checked::before { inset-inline-start: 23px; }
+input[role='switch']:disabled { opacity: 0.5; cursor: default; }

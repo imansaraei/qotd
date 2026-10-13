@@ -9,6 +9,7 @@ const GUARDED = [
   ['PUT', '/api/admin/questions/1'],
   ['DELETE', '/api/admin/questions/1'],
   ['GET', '/api/admin/answers'],
+  ['POST', '/api/admin/push/test'],
 ];
 
 const scaleInput = {
