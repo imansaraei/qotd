@@ -4,10 +4,18 @@ import { call, addAnswer, loginCookie } from './helpers.js';
 import { createSessionCookie } from '../src/auth.js';
 
 const GUARDED = [
+  ['GET', '/api/admin/overview'],
+  ['POST', '/api/admin/people'],
+  ['POST', '/api/admin/dyads'],
+  ['POST', '/api/admin/dyads/1/analyze'],
   ['GET', '/api/admin/questions'],
   ['POST', '/api/admin/questions'],
   ['PUT', '/api/admin/questions/1'],
   ['DELETE', '/api/admin/questions/1'],
+  ['GET', '/api/admin/models?dyad_id=1'],
+  ['GET', '/api/admin/research/vault?dyad_id=1'],
+  ['POST', '/api/admin/research/annotations'],
+  ['GET', '/api/admin/gate-logs'],
   ['GET', '/api/admin/answers'],
   ['POST', '/api/admin/push/test'],
 ];
