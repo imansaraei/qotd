@@ -49,7 +49,7 @@ function currentDyad() {
 }
 
 function getDeviceId() {
-  return me?.person?.person_id ? `person-${me.person.person_id}` : 'device-anon';
+  return me?.person?.person_id ? `person-${me.person.person_id}` : null;
 }
 
 function defaultSensitivity() {
@@ -210,6 +210,11 @@ function routeAfterAuth() {
   if (!me) {
     showInviteLogin();
     return;
+  }
+  const deviceId = getDeviceId();
+  if (deviceId) {
+    try { localStorage.setItem('qotd.deviceId', deviceId); } catch { /* ignore */ }
+    refreshSubscription(deviceId).catch(() => {});
   }
   if (!me.consent) {
     showConsent();

@@ -168,11 +168,13 @@ async function getResearchVault({ env, url }) {
   if (dyadIdParam && (!Number.isInteger(dyadId) || dyadId <= 0)) {
     return fail(400, 'شناسه رابطه نامعتبره.');
   }
-  const [entries, annotations] = await Promise.all([
+  const [vault, annotations] = await Promise.all([
     listResearchVault(env.DB, { dyadId }),
     Number.isInteger(dyadId) ? listResearchAnnotations(env.DB, { dyadId }) : Promise.resolve([]),
   ]);
-  return json({ entries, annotations });
+  const entries = Array.isArray(vault?.entries) ? vault.entries : vault;
+  const coach_messages = vault?.coach_messages ?? [];
+  return json({ entries, coach_messages, annotations });
 }
 
 async function postResearchAnnotation({ request, env }) {

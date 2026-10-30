@@ -9,7 +9,7 @@ export async function pickNextDyadForAnalysis(db) {
       LEFT JOIN relationship_models rm ON rm.dyad_id = d.dyad_id
       WHERE d.status = 'active'
       GROUP BY d.dyad_id
-      HAVING last_seen IS NULL OR MAX(ve.created_at) > last_seen
+      HAVING COUNT(DISTINCT ve.entry_id) >= 2 AND (last_seen IS NULL OR MAX(ve.created_at) > last_seen)
       ORDER BY last_analyzed_at IS NOT NULL ASC, last_analyzed_at ASC, d.dyad_id ASC
       LIMIT 1
     `)

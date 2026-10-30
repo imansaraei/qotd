@@ -87,7 +87,7 @@ async function logout() {
 }
 
 // Tab 1: «افراد و زوج‌ها»
-async function showOverview() {
+async function showOverview(flashText = '') {
   const token = navigation;
   const { people, dyads } = await api('/api/admin/overview');
   if (token !== navigation) return;
@@ -95,7 +95,7 @@ async function showOverview() {
 
   const personName = h('input', { id: 'person-name', required: true, maxlength: 80, placeholder: 'مثلاً ایمان' });
   const personEmail = h('input', { id: 'person-email', type: 'email', placeholder: 'اختیاری' });
-  const personMsg = h('p', { class: 'muted', role: 'status' });
+  const personMsg = h('p', { class: 'muted', role: 'status' }, flashText);
 
   const createPersonForm = h('form', {
     class: 'card',
@@ -107,8 +107,9 @@ async function showOverview() {
           method: 'POST',
           body: { display_name: personName.value, email: personEmail.value },
         });
-        personMsg.textContent = `ساخته شد · کد دعوت: ${res.invite_code}`;
-        guarded(showOverview);
+        const msg = `ساخته شد · کد دعوت: ${res.invite_code}`;
+        personMsg.textContent = msg;
+        guarded(() => showOverview(msg));
       } catch (err) {
         personMsg.textContent = err.message;
       }
@@ -251,8 +252,18 @@ const NO_REMINDERS = 'این گوشی هنوز یادآوری رو روشن نک
 async function sendTestReminder(button, status) {
   let deviceId = null;
   try {
-    deviceId = JSON.parse(localStorage.getItem('qotd.profile'))?.deviceId ?? null;
+    deviceId =
+      localStorage.getItem('qotd.deviceId') ||
+      JSON.parse(localStorage.getItem('qotd.profile') || 'null')?.deviceId ||
+      null;
   } catch { /* storage blocked */ }
+  if (!deviceId) {
+    const manualId = prompt('شناسه فرد (مثلاً 1 برای person-1) یا شناسه دستگاه را وارد کنید:', '');
+    if (manualId && manualId.trim()) {
+      const trimmed = manualId.trim();
+      deviceId = /^\d+$/.test(trimmed) ? `person-${trimmed}` : trimmed;
+    }
+  }
   if (!deviceId) {
     status.textContent = NO_REMINDERS;
     return;
@@ -464,6 +475,27 @@ async function showModels() {
           h('p', {}, v.content?.pulse_summary || '')))));
 }
 
+function formatVaultContent(entry) {
+  const sourceType = entry.source_type || entry.source;
+  if (sourceType === 'daily_answer') {
+    try {
+      const parsed = JSON.parse(entry.content);
+      const mainText = parsed.main ?? parsed.answer ?? entry.content;
+      const followUps = Array.isArray(parsed.follow_ups) ? parsed.follow_ups : [];
+      return h('div', {},
+        parsed.question_text && h('h4', {}, parsed.question_text),
+        h('p', {}, `پاسخ اصلی: ${faDigits(mainText)}`),
+        followUps.length > 0 && h('ul', {},
+          followUps.map((f) => h('li', {}, `${f.question ? `${f.question}: ` : ''}${f.answer ?? f}`))
+        )
+      );
+    } catch {
+      return h('p', {}, entry.content);
+    }
+  }
+  return h('p', {}, entry.content);
+}
+
 // Tab 4: «صندوق پژوهشی»
 async function showVault() {
   const token = navigation;
@@ -476,7 +508,7 @@ async function showVault() {
   if (!selectedDyadId || !dyads.some((d) => d.dyad_id === selectedDyadId)) {
     selectedDyadId = dyads[0].dyad_id;
   }
-  const { entries, annotations } = await api(`/api/admin/research/vault?dyad_id=${selectedDyadId}`);
+  const { entries, coach_messages = [], annotations } = await api(`/api/admin/research/vault?dyad_id=${selectedDyadId}`);
   if (token !== navigation) return;
 
   const noteInput = h('textarea', { id: 'ann-note', rows: 2, required: true, placeholder: 'یادداشت پژوهشی و مشاهده رفتاری...' });
@@ -517,10 +549,20 @@ async function showVault() {
         ? h('p', { class: 'muted' }, 'هیچ ورودی با رضایت پژوهشی برای این رابطه وجود ندارد.')
         : entries.map((e) => h('article', { class: 'card answer' },
           h('div', { class: 'row' },
-            h('strong', {}, `${e.pseudonym} در ${e.dyad_pseudonym}`),
+            h('strong', {}, `${e.person_label || e.pseudonym} در ${e.dyad_label || e.dyad_pseudonym}`),
             h('span', { class: 'badge' }, `${e.source} · حساسیت: ${e.sensitivity_label}`)),
-          h('p', {}, e.content),
-          h('time', { datetime: e.created_at }, faDate(e.created_at))))));
+          formatVaultContent(e),
+          h('time', { datetime: e.created_at }, faDate(e.created_at))))),
+    h('section', { class: 'card' },
+      h('h3', {}, `پاسخ‌های همراه هوشمند (${faDigits(coach_messages.length)})`),
+      coach_messages.length === 0
+        ? h('p', { class: 'muted' }, 'هنوز پاسخی از همراه برای کاربران دارای رضایت پژوهشی ثبت نشده.')
+        : coach_messages.map((cm) => h('article', { class: 'card answer' },
+          h('div', { class: 'row' },
+            h('strong', {}, `همراه → ${cm.person_label || cm.pseudonym} در ${cm.dyad_label || cm.dyad_pseudonym}`),
+            h('span', { class: 'badge' }, GATE_LABELS[cm.gate_status] || cm.gate_status)),
+          h('p', {}, cm.content),
+          h('time', { datetime: cm.created_at }, faDate(cm.created_at))))));
 }
 
 // Tab 5: «گزارش دروازه امنیت»

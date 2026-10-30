@@ -22,9 +22,12 @@ async function attachQuestionFollowUps(db, rows) {
 export async function getPersonByInviteCode(db, inviteCode) {
   if (typeof inviteCode !== 'string' || !inviteCode.trim()) return null;
   const normalized = inviteCode.trim().toUpperCase();
+  const compact = normalized.replace(/[\s-]+/g, '');
   const row = await db
-    .prepare('SELECT person_id, display_name, invite_code, email FROM people WHERE UPPER(invite_code) = ?')
-    .bind(normalized)
+    .prepare(
+      "SELECT person_id, display_name, invite_code, email FROM people WHERE UPPER(invite_code) = ? OR REPLACE(UPPER(invite_code), '-', '') = ?",
+    )
+    .bind(normalized, compact)
     .first();
   return row ?? null;
 }

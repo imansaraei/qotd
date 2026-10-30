@@ -85,35 +85,73 @@ export async function listResearchVault(db, { dyadId }) {
     .run();
 
   const whereDyad = Number.isInteger(dyadId) ? 'AND ve.dyad_id = ?' : '';
+  const whereSessionDyad = Number.isInteger(dyadId) ? 'AND cs.dyad_id = ?' : '';
   const bindArgs = Number.isInteger(dyadId) ? [dyadId] : [];
 
-  const { results } = await db
-    .prepare(`
-      SELECT ve.entry_id, ve.dyad_id, ve.person_id, ve.source, ve.content, ve.sensitivity_label, ve.created_at
-      FROM vault_entries ve
-      WHERE (
-        SELECT c.research_access
-        FROM consents c
-        WHERE c.person_id = ve.person_id
-        ORDER BY c.agreed_at DESC, c.consent_id DESC
-        LIMIT 1
-      ) = 1
-      ${whereDyad}
-      ORDER BY ve.created_at DESC, ve.entry_id DESC
-    `)
-    .bind(...bindArgs)
-    .all();
+  const [{ results }, { results: coachRows }] = await Promise.all([
+    db
+      .prepare(`
+        SELECT ve.entry_id, ve.dyad_id, ve.person_id, ve.source, ve.content, ve.sensitivity_label, ve.created_at
+        FROM vault_entries ve
+        WHERE (
+          SELECT c.research_access
+          FROM consents c
+          WHERE c.person_id = ve.person_id
+          ORDER BY c.agreed_at DESC, c.consent_id DESC
+          LIMIT 1
+        ) = 1
+        ${whereDyad}
+        ORDER BY ve.created_at DESC, ve.entry_id DESC
+      `)
+      .bind(...bindArgs)
+      .all(),
+    db
+      .prepare(`
+        SELECT cm.message_id, cm.session_id, cs.dyad_id, cs.person_id, cm.content, cm.gate_status, cm.created_at
+        FROM coach_messages cm
+        JOIN chat_sessions cs ON cs.session_id = cm.session_id
+        WHERE (
+          SELECT c.research_access
+          FROM consents c
+          WHERE c.person_id = cs.person_id
+          ORDER BY c.agreed_at DESC, c.consent_id DESC
+          LIMIT 1
+        ) = 1
+        ${whereSessionDyad}
+        ORDER BY cm.created_at DESC, cm.message_id DESC
+      `)
+      .bind(...bindArgs)
+      .all(),
+  ]);
 
-  return results.map((row) => ({
+  const entries = results.map((row) => ({
     entry_id: row.entry_id,
     dyad_id: row.dyad_id,
     pseudonym: `P-${row.person_id}`,
+    person_label: `P-${row.person_id}`,
     dyad_pseudonym: `D-${row.dyad_id}`,
+    dyad_label: `D-${row.dyad_id}`,
     source: row.source,
+    source_type: row.source,
     content: row.content,
     sensitivity_label: row.sensitivity_label,
     created_at: row.created_at,
   }));
+
+  const coach_messages = coachRows.map((row) => ({
+    message_id: row.message_id,
+    session_id: row.session_id,
+    dyad_id: row.dyad_id,
+    pseudonym: `P-${row.person_id}`,
+    person_label: `P-${row.person_id}`,
+    dyad_pseudonym: `D-${row.dyad_id}`,
+    dyad_label: `D-${row.dyad_id}`,
+    content: row.content,
+    gate_status: row.gate_status,
+    created_at: row.created_at,
+  }));
+
+  return Object.assign(entries, { entries, coach_messages });
 }
 
 export async function listRelationshipModels(db, { dyadId }) {

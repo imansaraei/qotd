@@ -79,10 +79,21 @@ describe('Task 5: Admin & Research 5-tab routes', () => {
     });
     expect(ann.status).toBe(201);
 
+    await call('/api/chat/messages', {
+      method: 'POST', cookie: userCookieA,
+      body: { dyad_id: dyad.data.dyad_id, message: 'درباره بودجه کمی مضطربم' },
+    });
+
     const vault = await call(`/api/admin/research/vault?dyad_id=${dyad.data.dyad_id}`, { cookie });
     expect(vault.status).toBe(200);
-    expect(vault.data.entries).toHaveLength(1);
+    expect(vault.data.entries).toHaveLength(2);
     expect(vault.data.entries[0].pseudonym).toBe(`P-${p1.data.person_id}`);
+    expect(vault.data.entries[0].person_label).toBe(`P-${p1.data.person_id}`);
+    expect(vault.data.entries[0].dyad_label).toBe(`D-${dyad.data.dyad_id}`);
+    expect(Array.isArray(vault.data.coach_messages)).toBe(true);
+    expect(vault.data.coach_messages).toHaveLength(1);
+    expect(vault.data.coach_messages[0].person_label).toBe(`P-${p1.data.person_id}`);
+    expect(vault.data.coach_messages[0].dyad_label).toBe(`D-${dyad.data.dyad_id}`);
     expect(vault.data.annotations).toHaveLength(1);
   });
 });

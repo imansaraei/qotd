@@ -47,7 +47,7 @@ export async function replyAsCoach(env, { personId, dyadId, sessionId = null, us
     }),
     input: JSON.stringify({
       recent_vault_entries: recentEntries,
-      chat_thread: chatThread,
+      chat_thread: chatThread.slice(-20),
       latest_user_message: userMessage,
     }),
   });

@@ -3,9 +3,9 @@ import { env } from 'cloudflare:test';
 import { createPerson, createDyad, listResearchVault } from '../src/db/admin-db.js';
 import {
   recordConsent, insertVaultAnswer, listMyVaultEntries,
-  getActiveBriefForPerson, verifyDyadMembership,
+  getActiveBriefForPerson, verifyDyadMembership, getPersonByInviteCode,
 } from '../src/db/coach-db.js';
-import { insertRelationshipModel } from '../src/db/analyst-db.js';
+import { insertRelationshipModel, pickNextDyadForAnalysis } from '../src/db/analyst-db.js';
 import { saveGatedBrief } from '../src/db/gate-db.js';
 
 describe('Task 2: 4-module DB isolation & privacy invariants', () => {
@@ -66,5 +66,28 @@ describe('Task 2: 4-module DB isolation & privacy invariants', () => {
 
     const logs = await env.DB.prepare('SELECT * FROM research_access_logs').all();
     expect(logs.results.length).toBeGreaterThan(0);
+  });
+
+  it('pickNextDyadForAnalysis skips dyads with < 2 vault entries and getPersonByInviteCode accepts missing hyphen', async () => {
+    const a = await createPerson(env.DB, { displayName: 'ایمان' });
+    const b = await createPerson(env.DB, { displayName: 'طاهره' });
+    const c = await createPerson(env.DB, { displayName: 'محمد' });
+
+    const compactCode = a.invite_code.replace('-', '');
+    const found = await getPersonByInviteCode(env.DB, compactCode);
+    expect(found?.person_id).toBe(a.person_id);
+
+    const lowDyad = await createDyad(env.DB, { dyadType: 'couple', personAId: a.person_id, roleA: 'user', personBId: b.person_id, roleB: 'partner' });
+    const readyDyad = await createDyad(env.DB, { dyadType: 'friends', personAId: a.person_id, roleA: 'user', personBId: c.person_id, roleB: 'partner' });
+
+    // lowDyad has only 1 entry
+    await insertVaultAnswer(env.DB, a.person_id, lowDyad.dyad_id, { questionId: null, contentJson: '{"answer":"only-1"}', sensitivityLabel: 'normal' });
+
+    // readyDyad has 2 entries
+    await insertVaultAnswer(env.DB, a.person_id, readyDyad.dyad_id, { questionId: null, contentJson: '{"answer":"entry-1"}', sensitivityLabel: 'normal' });
+    await insertVaultAnswer(env.DB, c.person_id, readyDyad.dyad_id, { questionId: null, contentJson: '{"answer":"entry-2"}', sensitivityLabel: 'normal' });
+
+    const picked = await pickNextDyadForAnalysis(env.DB);
+    expect(picked?.dyad_id).toBe(readyDyad.dyad_id);
   });
 });
