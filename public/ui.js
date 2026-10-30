@@ -22,11 +22,18 @@ export const faDate = (iso) => dateFormat.format(new Date(iso));
 export class OfflineError extends Error {}
 
 export async function api(path, { method = 'GET', body } = {}) {
+  const headers = {};
+  if (body) headers['content-type'] = 'application/json';
+  try {
+    const rawToken = localStorage.getItem('qotd.token');
+    const token = rawToken ? (rawToken.startsWith('"') ? JSON.parse(rawToken) : rawToken) : null;
+    if (token) headers.authorization = `Bearer ${token}`;
+  } catch { /* ignore storage errors */ }
   let response;
   try {
     response = await fetch(path, {
       method,
-      headers: body ? { 'content-type': 'application/json' } : {},
+      headers,
       body: body ? JSON.stringify(body) : undefined,
       credentials: 'same-origin',
     });

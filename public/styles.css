@@ -103,6 +103,22 @@ button.icon { min-width: 44px; padding: 0; background: transparent; border: none
 .answers-grid { display: grid; gap: 16px; }
 @media (min-width: 900px) { .answers-grid { grid-template-columns: 1fr 1fr; } }
 
+/* Dyad Coach PWA */
+.bar-wrap { max-width: 640px; margin: 0 auto; }
+.tabs-bar { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; padding: 0 16px 8px; }
+.tabs-bar .tab { min-height: 40px; padding: 6px 8px; font-size: 0.88rem; font-weight: 600; text-align: center; }
+.dyad-pill { width: auto; min-height: 36px; padding: 4px 12px; font-size: 0.88rem; border-radius: 999px; background: var(--accent-soft); border-color: var(--accent); }
+.dyad-badge, .badge { display: inline-block; padding: 2px 10px; font-size: 0.82rem; font-weight: 600; border-radius: 999px; background: var(--accent-soft); color: var(--accent); }
+.coach-cta { width: 100%; text-align: start; font-weight: 600; color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
+.consent-list { margin: 0; padding-inline-start: 20px; display: grid; gap: 8px; }
+.chat-card { display: grid; gap: 12px; }
+.chat-list { display: grid; gap: 10px; max-height: 55dvh; overflow-y: auto; padding: 8px 4px; }
+.chat-bubble { display: grid; gap: 4px; max-width: 85%; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--border); }
+.chat-bubble p { margin: 0; white-space: pre-wrap; }
+.chat-bubble.user { justify-self: start; background: var(--accent-soft); border-color: var(--accent); }
+.chat-bubble.coach { justify-self: end; background: var(--bg); }
+.chat-form { display: grid; gap: 8px; }
+
 /* Reminder switch (settings) */
 input[role='switch'] {
   appearance: none;
