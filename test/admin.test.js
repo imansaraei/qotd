@@ -7,6 +7,7 @@ const GUARDED = [
   ['GET', '/api/admin/overview'],
   ['POST', '/api/admin/people'],
   ['POST', '/api/admin/dyads'],
+  ['POST', '/api/admin/dyads/1/api-key'],
   ['POST', '/api/admin/dyads/1/analyze'],
   ['GET', '/api/admin/questions'],
   ['POST', '/api/admin/questions'],

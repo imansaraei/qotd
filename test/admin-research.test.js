@@ -96,4 +96,37 @@ describe('Task 5: Admin & Research 5-tab routes', () => {
     expect(vault.data.coach_messages[0].dyad_label).toBe(`D-${dyad.data.dyad_id}`);
     expect(vault.data.annotations).toHaveLength(1);
   });
+
+  it('updates and clears custom per-dyad Gemini API key via admin API', async () => {
+    const cookie = await loginCookie();
+    const p1 = await call('/api/admin/people', { method: 'POST', cookie, body: { display_name: 'رضا' } });
+    const p2 = await call('/api/admin/people', { method: 'POST', cookie, body: { display_name: 'مینا' } });
+    const dyad = await call('/api/admin/dyads', {
+      method: 'POST', cookie,
+      body: { dyad_type: 'friends', person_a_id: p1.data.person_id, role_a: 'user', person_b_id: p2.data.person_id, role_b: 'partner' },
+    });
+
+    const setRes = await call(`/api/admin/dyads/${dyad.data.dyad_id}/api-key`, {
+      method: 'POST',
+      cookie,
+      body: { api_key: 'AIzaSyDyadSecret12345' },
+    });
+    expect(setRes.status).toBe(200);
+    expect(setRes.data.has_custom_api_key).toBe(true);
+    expect(setRes.data.api_key_masked).toBe('AIza••••2345');
+
+    const overview = await call('/api/admin/overview', { cookie });
+    const found = overview.data.dyads.find((d) => d.dyad_id === dyad.data.dyad_id);
+    expect(found.has_custom_api_key).toBe(true);
+    expect(found.api_key_masked).toBe('AIza••••2345');
+
+    const clearRes = await call(`/api/admin/dyads/${dyad.data.dyad_id}/api-key`, {
+      method: 'POST',
+      cookie,
+      body: { api_key: '' },
+    });
+    expect(clearRes.status).toBe(200);
+    expect(clearRes.data.has_custom_api_key).toBe(false);
+    expect(clearRes.data.api_key_masked).toBeNull();
+  });
 });

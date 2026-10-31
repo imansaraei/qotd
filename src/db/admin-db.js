@@ -32,7 +32,7 @@ export async function listPeopleAndDyads(db) {
     .all();
 
   const { results: dyadRows } = await db
-    .prepare('SELECT dyad_id, dyad_type, status, created_at FROM dyads ORDER BY dyad_id ASC')
+    .prepare('SELECT dyad_id, dyad_type, status, created_at, api_key FROM dyads ORDER BY dyad_id ASC')
     .all();
 
   const { results: memberRows } = await db
@@ -75,6 +75,15 @@ export async function createDyad(db, { dyadType, personAId, roleA = 'user', pers
   ]);
 
   return { dyad_id: dyadRow.dyad_id };
+}
+
+export async function updateDyadApiKey(db, { dyadId, apiKey }) {
+  const cleanKey = typeof apiKey === 'string' && apiKey.trim() ? apiKey.trim() : null;
+  await db
+    .prepare('UPDATE dyads SET api_key = ? WHERE dyad_id = ?')
+    .bind(cleanKey, dyadId)
+    .run();
+  return { dyad_id: dyadId, api_key: cleanKey };
 }
 
 export async function listResearchVault(db, { dyadId }) {

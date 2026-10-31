@@ -13,6 +13,7 @@ import {
   createPerson,
   listPeopleAndDyads,
   createDyad,
+  updateDyadApiKey,
   listResearchVault,
   listRelationshipModels,
   listDyadBriefsAndSharedViews,
@@ -37,6 +38,7 @@ export const adminRoutes = [
   { method: 'GET', pattern: /^\/api\/admin\/overview$/, guard: requireAdmin, handler: getOverview },
   { method: 'POST', pattern: /^\/api\/admin\/people$/, guard: requireAdmin, handler: postPerson },
   { method: 'POST', pattern: /^\/api\/admin\/dyads$/, guard: requireAdmin, handler: postDyad },
+  { method: 'POST', pattern: /^\/api\/admin\/dyads\/(\d+)\/api-key$/, guard: requireAdmin, handler: postDyadApiKey },
   { method: 'POST', pattern: /^\/api\/admin\/dyads\/(\d+)\/analyze$/, guard: requireAdmin, handler: postAnalyzeDyad },
   { method: 'GET', pattern: /^\/api\/admin\/questions$/, guard: requireAdmin, handler: getQuestions },
   { method: 'POST', pattern: /^\/api\/admin\/questions$/, guard: requireAdmin, handler: postQuestion },
@@ -65,10 +67,34 @@ async function getOverview({ env }) {
   const { people, dyads } = await listPeopleAndDyads(env.DB);
   return json({
     people,
-    dyads: dyads.map((d) => ({
-      ...d,
-      has_api_key: Boolean(resolveDyadApiKey(env, d.dyad_id)),
-    })),
+    dyads: dyads.map((d) => {
+      const hasApiKey = Boolean(d.api_key || env?.[`GEMINI_KEY_DYAD_${d.dyad_id}`] || env?.GEMINI_API_KEY);
+      const isCustom = Boolean(d.api_key);
+      const maskedKey = d.api_key
+        ? (d.api_key.length > 8 ? `${d.api_key.slice(0, 4)}••••${d.api_key.slice(-4)}` : '••••••••')
+        : null;
+      return {
+        ...d,
+        has_api_key: hasApiKey,
+        has_custom_api_key: isCustom,
+        api_key_masked: maskedKey,
+      };
+    }),
+  });
+}
+
+async function postDyadApiKey({ request, env, params }) {
+  const dyadId = Number(params[0]);
+  const body = await readJson(request);
+  const apiKey = typeof body?.api_key === 'string' ? body.api_key.trim() : null;
+  await updateDyadApiKey(env.DB, { dyadId, apiKey: apiKey || null });
+  const resolved = await resolveDyadApiKey(env, dyadId);
+  return json({
+    ok: true,
+    dyad_id: dyadId,
+    has_api_key: Boolean(resolved),
+    has_custom_api_key: Boolean(apiKey),
+    api_key_masked: apiKey ? (apiKey.length > 8 ? `${apiKey.slice(0, 4)}••••${apiKey.slice(-4)}` : '••••••••') : null,
   });
 }
 

@@ -199,11 +199,50 @@ async function showOverview(flashText = '') {
               }
             },
           }, 'اجرای دستی تحلیل‌گر');
+          const apiKeyBadge = d.has_custom_api_key
+            ? h('span', { class: 'badge' }, `کلید اختصاصی: ${d.api_key_masked}`)
+            : d.has_api_key
+              ? h('span', { class: 'badge' }, 'کلید سراسری فعال')
+              : h('span', { class: 'badge inactive' }, 'بدون کلید Gemini');
+
+          const apiKeyInput = h('input', {
+            type: 'password',
+            placeholder: d.has_custom_api_key ? 'تغییر کلید (یا خالی برای حذف)' : 'کلید Gemini (AIza...)',
+            autocomplete: 'off',
+          });
+          const apiKeyStatus = h('span', { class: 'muted', role: 'status' });
+          const saveKeyBtn = h('button', {
+            type: 'button',
+            onclick: async () => {
+              saveKeyBtn.disabled = true;
+              apiKeyStatus.textContent = 'در حال ذخیره...';
+              try {
+                const res = await api(`/api/admin/dyads/${d.dyad_id}/api-key`, {
+                  method: 'POST',
+                  body: { api_key: apiKeyInput.value.trim() },
+                });
+                apiKeyStatus.textContent = res.has_custom_api_key ? 'کلید اختصاصی ذخیره شد.' : 'کلید اختصاصی حذف شد.';
+                apiKeyInput.value = '';
+                guarded(showOverview);
+              } catch (err) {
+                apiKeyStatus.textContent = err.message;
+              } finally {
+                saveKeyBtn.disabled = false;
+              }
+            },
+          }, 'ذخیره کلید');
+
+          const apiKeySection = h('div', { class: 'follow-edit' },
+            h('label', {}, 'کلید اختصاصی API این رابطه'),
+            h('div', { class: 'row' }, apiKeyInput, saveKeyBtn),
+            apiKeyStatus);
+
           return h('article', { class: 'card' },
             h('div', { class: 'row' },
               h('strong', {}, `D-${d.dyad_id} · ${DYAD_TYPE_LABELS[d.dyad_type] || d.dyad_type}`),
-              h('span', { class: 'badge' }, d.has_api_key ? 'کلید Gemini فعال' : 'بدون کلید Gemini')),
+              apiKeyBadge),
             h('p', {}, d.members.map((m) => `${m.display_name} (${m.role})`).join(' ↔ ')),
+            apiKeySection,
             h('div', { class: 'actions' },
               analyzeBtn,
               h('button', {

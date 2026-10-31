@@ -87,7 +87,7 @@ export async function runAnalystForDyad(env, dyadId, { force = false } = {}) {
   const lastEntrySeenAt = sortedByTime[sortedByTime.length - 1].created_at;
   const periodStart = sortedByTime[0].created_at;
 
-  const apiKey = resolveDyadApiKey(env, dyadId);
+  const apiKey = await resolveDyadApiKey(env, dyadId);
   const modelName = env?.GEMINI_MODEL || 'gemini-3.8-flash';
 
   const result = await callGemini({

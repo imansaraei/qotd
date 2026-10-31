@@ -4,6 +4,7 @@ import { createPerson, createDyad, listGateLogs } from '../src/db/admin-db.js';
 import { recordConsent, insertVaultAnswer, getActiveBriefForPerson, getLatestSharedView } from '../src/db/coach-db.js';
 import { runAnalystForDyad } from '../src/agents/analyst.js';
 import { replyAsCoach } from '../src/agents/coach.js';
+import { resolveDyadApiKey } from '../src/agents/gemini.js';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -89,5 +90,18 @@ describe('Task 3: Gemini 3.8 Flash client, Analyst, Output Gate, and Coach', () 
 
     const logs = await listGateLogs(env.DB);
     expect(logs.some((l) => l.target_type === 'coach_message' && l.decision === 'rewritten')).toBe(true);
+  });
+
+  it('resolves dyad api key from D1 dyads table before env fallback', async () => {
+    const a = await createPerson(env.DB, { displayName: 'علی' });
+    const b = await createPerson(env.DB, { displayName: 'مریم' });
+    const d = await createDyad(env.DB, { dyadType: 'colleagues', personAId: a.person_id, roleA: 'user', personBId: b.person_id, roleB: 'partner' });
+
+    // Without key set, falls back to env.GEMINI_API_KEY
+    expect(await resolveDyadApiKey(env, d.dyad_id)).toBe('test-gemini-key');
+
+    // With key set on dyad in DB, returns dyad key
+    await env.DB.prepare('UPDATE dyads SET api_key = ? WHERE dyad_id = ?').bind('AIzaDyadSpecificKey', d.dyad_id).run();
+    expect(await resolveDyadApiKey(env, d.dyad_id)).toBe('AIzaDyadSpecificKey');
   });
 });

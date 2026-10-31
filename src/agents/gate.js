@@ -32,7 +32,7 @@ export function detectFishingAttempt(userText) {
 }
 
 export async function gateArtifact({ env, dyadId, targetType, draftObj, partnerRawEntries, modelObj }) {
-  const apiKey = resolveDyadApiKey(env, dyadId);
+  const apiKey = await resolveDyadApiKey(env, dyadId);
   const model = env?.GEMINI_MODEL || 'gemini-3.8-flash';
   const res = await callGemini({
     apiKey,

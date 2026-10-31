@@ -1,4 +1,17 @@
-export function resolveDyadApiKey(env, dyadId) {
+export async function resolveDyadApiKey(env, dyadId) {
+  if (env?.DB && dyadId) {
+    try {
+      const row = await env.DB
+        .prepare('SELECT api_key FROM dyads WHERE dyad_id = ?')
+        .bind(dyadId)
+        .first();
+      if (row?.api_key && row.api_key.trim()) {
+        return row.api_key.trim();
+      }
+    } catch {
+      // ignore
+    }
+  }
   return env?.[`GEMINI_KEY_DYAD_${dyadId}`] || env?.GEMINI_API_KEY || null;
 }
 
