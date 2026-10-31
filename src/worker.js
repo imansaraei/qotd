@@ -3,6 +3,7 @@ import { publicRoutes } from './routes/public.js';
 import { pushRoutes } from './routes/push.js';
 import { adminRoutes } from './routes/admin.js';
 import { sendDueReminders } from './push.js';
+import { runNightlyAnalyst } from './agents/analyst.js';
 
 const routes = [...publicRoutes, ...pushRoutes, ...adminRoutes];
 
@@ -26,6 +27,13 @@ export default {
 
   // Cron trigger (wrangler.toml [triggers]): every 15 minutes, send the reminders that are due.
   scheduled(controller, env, ctx) {
-    ctx.waitUntil(sendDueReminders(env, new Date(controller.scheduledTime)));
+    const now = new Date(controller.scheduledTime);
+    const isNightly = now.getUTCHours() === 23 && now.getUTCMinutes() < 15;
+    ctx.waitUntil(
+      Promise.all([
+        sendDueReminders(env, now),
+        ...(isNightly ? [runNightlyAnalyst(env)] : []),
+      ]),
+    );
   },
 };

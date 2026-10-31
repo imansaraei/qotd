@@ -52,6 +52,39 @@ export function buildAnswer(question, body) {
   };
 }
 
+export function buildVaultAnswer(question, body, membership) {
+  const answer = clean(body?.answer);
+  if (!answer || answer.length > MAX_ANSWER) return { error: 'جواب خالیه یا خیلی طولانیه.' };
+  if (question.answer_type === 'scale' && !/^[1-5]$/.test(answer)) return { error: 'امتیاز باید بین ۱ تا ۵ باشه.' };
+
+  const expected = visibleFollowUps(question.follow_ups, answer);
+  const given = Array.isArray(body?.follow_ups) ? body.follow_ups : null;
+  if (!given) return { error: 'جواب سوال‌های تکمیلی کامل نیست.' };
+  const currentIds = new Set(question.follow_ups.map((f) => f.id));
+  if (given.some((g) => !currentIds.has(g?.id))) return { error: 'این سوال همین الان عوض شد.', stale: true };
+  if (given.length !== expected.length) return { error: 'جواب سوال‌های تکمیلی کامل نیست.' };
+
+  const names = { name: membership.user_name, partner: membership.partner_name };
+  const followUps = [];
+  for (const [i, followUp] of expected.entries()) {
+    const reply = clean(given[i]?.answer);
+    if (given[i]?.id !== followUp.id || !reply || reply.length > MAX_ANSWER) {
+      return { error: 'جواب سوال‌های تکمیلی کامل نیست.' };
+    }
+    followUps.push({ question: fill(followUp.text, names), answer: reply });
+  }
+
+  return {
+    contentJson: {
+      question_text: fill(question.text, names),
+      answer_type: question.answer_type,
+      answer,
+      follow_ups: followUps,
+    },
+  };
+}
+
+const VALID_DYAD_TYPES = ['all', 'couple', 'manager_employee', 'colleagues', 'friends'];
 const MAX_QUESTION = 500;
 
 // Validates the admin's question form. max_score only makes sense for scale questions.
@@ -60,6 +93,9 @@ export function parseQuestionInput(body) {
   const text = clean(body.text);
   if (!text || text.length > MAX_QUESTION) return { error: `متن سوال لازمه (حداکثر ${MAX_QUESTION} حرف).` };
   if (!['text', 'scale'].includes(body.answer_type)) return { error: 'نوع جواب نامعتبره.' };
+  const category = clean(body.category) || 'general';
+  const dyadType = body.dyad_type ?? 'all';
+  if (!VALID_DYAD_TYPES.includes(dyadType)) return { error: 'نوع رابطه نامعتبره.' };
   const rawFollowUps = body.follow_ups ?? [];
   if (!Array.isArray(rawFollowUps)) return { error: 'سوال‌های تکمیلی نامعتبرن.' };
 
@@ -75,7 +111,7 @@ export function parseQuestionInput(body) {
     followUps.push({ text: followUpText, max_score: maxScore });
   }
 
-  return { value: { text, answer_type: body.answer_type, active: body.active !== false, follow_ups: followUps } };
+  return { value: { text, category, dyad_type: dyadType, answer_type: body.answer_type, active: body.active !== false, follow_ups: followUps } };
 }
 
 // The cron POSTs to every stored endpoint, so only the browsers' real push services are accepted.

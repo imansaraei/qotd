@@ -11,6 +11,11 @@ describe('worker', () => {
 
   it('has the schema applied', async () => {
     const { results } = await env.DB.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all();
-    expect(results.map((r) => r.name)).toEqual(expect.arrayContaining(['questions', 'follow_ups', 'answers', 'push_subscriptions']));
+    expect(results.map((r) => r.name)).toEqual(expect.arrayContaining([
+      'questions', 'follow_ups', 'answers', 'push_subscriptions',
+      'people', 'dyads', 'dyad_members', 'consents', 'daily_questions',
+      'vault_entries', 'relationship_models', 'briefs', 'shared_views',
+      'gate_logs', 'research_annotations', 'research_access_logs',
+    ]));
   });
 });
