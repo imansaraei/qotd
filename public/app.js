@@ -1,4 +1,4 @@
-import { h, api, faDigits, faDate, OfflineError } from './ui.js';
+import { h, icon, emblemSvg, api, faDigits, faDate, OfflineError } from './ui.js';
 import { fill, visibleFollowUps } from './shared/questions.js';
 import { reminderSupport, notificationPermission, isSubscribed, enableReminders, disableReminders, refreshSubscription } from './reminders.js';
 
@@ -21,6 +21,14 @@ const SENSITIVITY_LABELS = {
   normal: 'عادی',
   sensitive: 'حساس',
   high: 'خیلی خصوصی',
+};
+
+const SCALE_LABELS = {
+  1: '۱ · دور و کم‌حوصله',
+  2: '۲ · حضور اندک ولی ملموس',
+  3: '۳ · معمولی و متوازن',
+  4: '۴ · حضور گرم و آرامش‌بخش',
+  5: '۵ · هماهنگی کامل و عمیق',
 };
 
 const storage = {
@@ -60,46 +68,85 @@ function header() {
   const dyad = currentDyad();
   const hasMultipleDyads = me?.dyads?.length > 1;
 
+  const brandEl = h('div', { class: 'brand' },
+    emblemSvg(30),
+    h('h1', {}, 'دوام')
+  );
+
+  let dyadSelector = null;
+  if (me?.consent && dyad) {
+    if (hasMultipleDyads) {
+      dyadSelector = h('select', {
+        class: 'dyad-pill',
+        'aria-label': 'انتخاب رابطه جاری',
+        onchange: (e) => {
+          activeDyadId = Number(e.target.value);
+          storage.set(ACTIVE_DYAD_KEY, activeDyadId);
+          chatSessionId = null;
+          switchTab(activeTab);
+        },
+      },
+        me.dyads.map((d) => h('option', {
+          value: d.dyad_id,
+          selected: d.dyad_id === dyad.dyad_id ? true : null,
+        }, `رابطه با ${d.partner_name || 'پارتنر'} • متصل`))
+      );
+    } else {
+      dyadSelector = h('div', { class: 'dyad-pill' },
+        icon('diversity_1', { style: 'font-size: 16px; color: var(--primary-container);' }),
+        h('span', {}, `رابطه با ${dyad.partner_name || 'پارتنر'} • متصل`)
+      );
+    }
+  }
+
+  const actionsEl = h('div', { class: 'header-actions' },
+    h('div', {
+      class: 'security-icon',
+      title: 'رمزنگاری داده‌ها و حریم خصوصی امن — اطلاعات تو برای پارتنرت قابل رؤیت نیست.',
+    }, icon('lock', { style: 'font-size: 18px;' })),
+    me?.person?.display_name && h('div', { class: 'profile-badge' }, me.person.display_name.charAt(0))
+  );
+
   return h('header', { class: 'bar-wrap' },
     h('div', { class: 'bar' },
-      h('h1', {}, 'همراه رابطه'),
-      me && me.consent && dyad && (
-        hasMultipleDyads
-          ? h('select', {
-              class: 'dyad-pill',
-              'aria-label': 'انتخاب رابطه',
-              onchange: (e) => {
-                activeDyadId = Number(e.target.value);
-                storage.set(ACTIVE_DYAD_KEY, activeDyadId);
-                chatSessionId = null;
-                switchTab(activeTab);
-              },
-            },
-            me.dyads.map((d) => h('option', {
-              value: d.dyad_id,
-              selected: d.dyad_id === dyad.dyad_id ? true : null,
-            }, `${d.partner_name || 'بدون نام'} (${DYAD_LABELS[d.dyad_type] || d.dyad_type})`)))
-          : h('span', { class: 'dyad-badge' }, `${dyad.partner_name} · ${DYAD_LABELS[dyad.dyad_type] || dyad.dyad_type}`)
-      )
-    ),
-    me && me.consent && dyad && h('nav', { class: 'tabs-bar', 'aria-label': 'بخش‌های برنامه' },
-      [
-        { id: 'question', label: 'سوال امروز' },
-        { id: 'chat', label: 'همراه من' },
-        { id: 'dashboard', label: 'وضعیت و پیشنهادها' },
-        { id: 'vault', label: 'خلوت من' },
-      ].map((t) => h('button', {
+      brandEl,
+      dyadSelector,
+      actionsEl
+    )
+  );
+}
+
+function bottomTabs() {
+  if (!me?.consent || !currentDyad()) return null;
+
+  const items = [
+    { id: 'question', label: 'سوال امروز', icon: 'quiz' },
+    { id: 'chat', label: 'همراه من', icon: 'chat_bubble' },
+    { id: 'dashboard', label: 'پیشنهادها', icon: 'auto_awesome' },
+    { id: 'vault', label: 'خلوت من', icon: 'inventory_2' },
+  ];
+
+  return h('nav', { class: 'tabs-bar', 'aria-label': 'ناوبری اصلی' },
+    h('div', { class: 'tabs-inner' },
+      items.map((item) => h('button', {
         type: 'button',
-        class: `tab ${activeTab === t.id ? 'active' : ''}`,
-        onclick: () => switchTab(t.id),
-      }, t.label))
+        class: `tab ${activeTab === item.id ? 'active' : ''}`,
+        onclick: () => switchTab(item.id),
+      },
+        icon(item.icon),
+        h('span', {}, item.label)
+      ))
     )
   );
 }
 
 function screen(...children) {
   navigation++;
-  root.replaceChildren(header(), h('main', { class: 'screen' }, ...children));
+  root.replaceChildren(
+    header(),
+    h('main', { class: 'screen' }, ...children),
+    bottomTabs()
+  );
   document.querySelector('[data-focus]')?.focus();
 }
 
@@ -125,15 +172,17 @@ function showInviteLogin() {
     id: 'invite-code',
     required: true,
     maxlength: 32,
-    placeholder: 'مثلا ABCD-2345',
+    placeholder: 'مثلاً REL-ABCD23',
     autocomplete: 'off',
     dir: 'ltr',
+    style: 'text-align: center; font-size: 1.25rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase;',
   });
   const error = h('p', { class: 'error', role: 'alert' });
-  const submitBtn = h('button', { class: 'primary', type: 'submit' }, 'ورود به برنامه');
+  const submitBtn = h('button', { class: 'primary', type: 'submit' }, icon('login'), 'ورود به دوام');
 
   screen(h('form', {
-    class: 'card',
+    class: 'card center',
+    style: 'padding: 32px 20px; gap: 18px;',
     onsubmit: async (event) => {
       event.preventDefault();
       const invite_code = codeInput.value.trim();
@@ -158,9 +207,13 @@ function showInviteLogin() {
       }
     },
   },
-    h('p', { class: 'lead', tabindex: '-1', 'data-focus': true }, 'خوش اومدی! برای ورود کد دعوتت رو بنویس:'),
-    h('label', { for: 'invite-code' }, 'کد دعوت اختصاصی'),
-    codeInput,
+    emblemSvg(72),
+    h('h2', { tabindex: '-1', 'data-focus': true, style: 'margin: 0; font-size: 1.4rem;' }, 'دوام · Relationship OS'),
+    h('p', { class: 'muted', style: 'margin: 0;' }, 'بستری امن برای گفت‌وگو، آرامش و رشد رابطه دونفره'),
+    h('div', { style: 'width: 100%; text-align: start; margin-top: 10px;' },
+      h('label', { for: 'invite-code' }, 'کد دعوت اختصاصی'),
+      codeInput
+    ),
     error,
     submitBtn
   ));
@@ -170,10 +223,11 @@ function showConsent() {
   view = { name: 'consent' };
   const researchCheck = h('input', { type: 'checkbox', id: 'research-access', checked: true });
   const error = h('p', { class: 'error', role: 'alert' });
-  const submitBtn = h('button', { class: 'primary', type: 'submit' }, 'موافقم و ادامه');
+  const submitBtn = h('button', { class: 'primary', type: 'submit' }, icon('verified'), 'موافقم و ورود به برنامه');
 
   screen(h('form', {
     class: 'card',
+    style: 'gap: 16px;',
     onsubmit: async (event) => {
       event.preventDefault();
       submitBtn.disabled = true;
@@ -191,15 +245,32 @@ function showConsent() {
       }
     },
   },
-    h('h2', { tabindex: '-1', 'data-focus': true }, `سلام ${me?.person?.display_name || ''}! حریم خصوصی و رضایت‌نامه`),
-    h('ul', { class: 'consent-list' },
-      h('li', {}, 'جواب‌های روزانه و گفتگوهای تو در «خلوت من» کاملاً خصوصی هستن و طرف مقابلت هیچ‌وقت به متن اون‌ها دسترسی نداره.'),
-      h('li', {}, 'همراه هوشمند و تحلیل‌گر رابطه بدون فاش کردن رازها یا جملات مستقیم تو، به بهبود رابطه‌تون کمک می‌کنن.'),
-      h('li', {}, 'پردازش هوش مصنوعی با نسخه رایگان Google Gemini انجام می‌شه که تابع قوانین پردازش داده گوگل هست.')
+    h('div', { style: 'display: flex; align-items: center; gap: 10px;' },
+      emblemSvg(44),
+      h('div', {},
+        h('h2', { tabindex: '-1', 'data-focus': true, style: 'margin: 0; font-size: 1.2rem;' }, `سلام ${me?.person?.display_name || ''}!`),
+        h('span', { class: 'muted', style: 'font-size: 0.85rem;' }, 'اصول حریم خصوصی و امنیت داده‌های شما')
+      )
+    ),
+    h('div', { class: 'card', style: 'background: var(--surface-container-low); gap: 12px; padding: 16px;' },
+      h('div', { style: 'display: flex; gap: 10px; align-items: flex-start;' },
+        icon('lock', { style: 'color: var(--primary-container); margin-top: 2px;' }),
+        h('div', {},
+          h('strong', {}, 'جداسازی و خلوت مطلق'),
+          h('p', { class: 'muted', style: 'margin: 2px 0 0; font-size: 0.85rem;' }, 'جواب‌های روزانه و پیام‌های گفتگوی شما کاملاً خصوصی هستند و پارتنر شما هرگز دسترسی به آن‌ها ندارد.')
+        )
+      ),
+      h('div', { style: 'display: flex; gap: 10px; align-items: flex-start;' },
+        icon('smart_toy', { style: 'color: var(--sage); margin-top: 2px;' }),
+        h('div', {},
+          h('strong', {}, 'هوش مصنوعی محافظت‌شده'),
+          h('p', { class: 'muted', style: 'margin: 2px 0 0; font-size: 0.85rem;' }, 'تحلیل‌گر رابطه پیشنهادهای دونفره را بدون فاش‌کردن اسرار فردی تدوین می‌کند (پردازش در لایه Gemini با store: false).')
+        )
+      )
     ),
     h('label', { class: 'check', for: 'research-access' },
       researchCheck,
-      'اجازه می‌دم تیم پژوهشی با شناسه ناشناس (مثل P-01) نوشته‌ها رو برای بهبود علمی برنامه بررسی کنه.'
+      h('span', { style: 'font-size: 0.88rem;' }, 'اجازه می‌دهم تیم پژوهشی داده‌ها را با شناسه مستعار (مثلاً P-01) برای بهبود علمی ابزار تحلیل کند.')
     ),
     error,
     submitBtn
@@ -252,7 +323,7 @@ async function showQuestion() {
   if (!dyad) return routeAfterAuth();
 
   view = { name: 'loading' };
-  screen(h('p', { class: 'muted', tabindex: '-1', 'data-focus': true }, 'در حال آوردن سوال…'));
+  screen(h('p', { class: 'muted center', tabindex: '-1', 'data-focus': true }, 'در حال آوردن سوال…'));
   const token = navigation;
   try {
     const last = storage.get(LAST_QUESTION_KEY);
@@ -287,52 +358,114 @@ function ask(state) {
   const error = h('p', { class: 'error', role: 'alert' });
   const names = { name: state.membership.user_name, partner: state.membership.partner_name };
 
-  const input = step.scale
-    ? h('div', { class: 'scale', role: 'group', 'aria-label': 'امتیاز' },
-      [1, 2, 3, 4, 5].map((n) => {
-        const selected = value() === String(n);
-        return h('button', {
-          type: 'button', 'aria-pressed': String(selected), class: selected ? 'selected' : null,
-          onclick: () => { setValue(String(n)); ask(state); document.querySelector('.scale .selected')?.focus(); },
-        }, faDigits(n));
-      }))
-    : h('textarea', {
-      rows: 5, maxlength: 2000, placeholder: 'جوابت رو اینجا بنویس…', 'aria-label': 'جواب', value: value(),
-      oninput: (event) => setValue(event.target.value),
-    });
+  const moodBanner = h('div', { class: 'mood-banner' },
+    h('div', { style: 'display: flex; align-items: center; gap: 8px;' },
+      h('span', { class: 'mood-dot' }),
+      h('span', {}, 'آرامش روزمره · فضای تامل دونفره')
+    ),
+    h('div', { style: 'color: var(--primary-container); font-weight: 700; display: flex; align-items: center; gap: 4px;' },
+      icon('spa', { style: 'font-size: 16px;' }),
+      h('span', {}, 'امروز، روز توست')
+    )
+  );
+
+  let inputEl;
+  let feedbackEl = null;
+
+  if (step.scale) {
+    inputEl = h('div', { class: 'scale-wrap' },
+      h('div', { class: 'scale', role: 'radiogroup', 'aria-label': 'مقیاس ۱ تا ۵' },
+        [1, 2, 3, 4, 5].map((n) => {
+          const selected = value() === String(n);
+          return h('button', {
+            type: 'button',
+            class: `scale-btn ${selected ? 'selected' : ''}`,
+            'aria-pressed': String(selected),
+            onclick: () => {
+              setValue(String(n));
+              ask(state);
+              document.querySelector('.scale .selected')?.focus();
+            },
+          }, faDigits(n));
+        })
+      ),
+      value() && h('div', { class: 'scale-feedback' },
+        icon('favorite', { style: 'font-size: 17px;' }),
+        h('span', {}, SCALE_LABELS[value()] || `امتیاز: ${faDigits(value())}`)
+      )
+    );
+  } else {
+    inputEl = h('div', { style: 'display: flex; flex-direction: column; gap: 6px;' },
+      h('textarea', {
+        rows: 4,
+        maxlength: 2000,
+        placeholder: 'احساس یا تامل امروزت را اینجا بنویس…',
+        'aria-label': 'پاسخ متنی',
+        value: value(),
+        oninput: (event) => setValue(event.target.value),
+      })
+    );
+  }
 
   const next = h('button', {
     class: 'primary',
+    style: 'width: 100%;',
     onclick: () => {
       if (!value().trim()) {
-        error.textContent = 'اول جواب بده 🙂';
+        error.textContent = 'اول به پرسش پاسخ بده 🙂';
         return;
       }
       if (isLast) submitAnswer(state, error);
       else ask({ ...state, step: state.step + 1 });
     },
-  }, isLast ? 'ثبت' : 'بعدی');
+  },
+    icon(isLast ? 'lock_clock' : 'arrow_back'),
+    h('span', {}, isLast ? 'ثبت پاسخ در صندوق خصوصی' : 'پرسش بعدی')
+  );
+
+  const privacyPledge = h('div', { class: 'privacy-pledge' },
+    icon('verified_user'),
+    h('p', {}, `پاسخ تو کاملاً محرمانه در خلوت خودت می‌ماند و بدون رضایت تو برای ${state.membership.partner_name} قابل مشاهده نیست.`)
+  );
+
+  const coachShortcut = h('div', {
+    class: 'coach-shortcut',
+    role: 'button',
+    tabindex: '0',
+    onclick: () => switchTab('chat'),
+  },
+    h('div', { style: 'display: flex; align-items: center; gap: 12px; min-width: 0;' },
+      h('div', { class: 'shortcut-icon' }, icon('smart_toy')),
+      h('div', { style: 'min-width: 0;' },
+        h('strong', { style: 'display: block; font-size: 0.92rem;' }, 'همراه امن و خلوت گفتگو'),
+        h('p', { class: 'muted', style: 'margin: 2px 0 0; font-size: 0.8rem;' }, 'می‌خوای آزادانه با همراه هوشمندت درد و دل کنی؟')
+      )
+    ),
+    h('span', { class: 'badge', style: 'background: #ffffff; color: var(--primary-container); flex-shrink: 0;' },
+      h('span', {}, 'گفتگو 💬')
+    )
+  );
 
   view = { name: 'question', state };
   screen(
+    moodBanner,
     h('section', { class: 'card' },
+      h('div', { class: 'row' },
+        h('span', { class: 'category-badge' }, icon('volunteer_activism', { style: 'font-size: 16px;' }), 'قدردانی و حضور ذهن'),
+        h('span', { class: 'time-tag' }, icon('schedule', { style: 'font-size: 15px;' }), 'پرسش روز')
+      ),
       all.length > 1 && h('div', { class: 'dots', 'aria-hidden': 'true' }, all.map((_, i) => h('span', { class: i <= state.step ? 'on' : null }))),
-      h('p', { class: 'question', tabindex: '-1', 'data-focus': !!step.scale || null }, fill(step.text, names)),
-      input,
+      h('h1', { class: 'question', tabindex: '-1', 'data-focus': !!step.scale || null }, fill(step.text, names)),
+      inputEl,
       error,
-      h('div', { class: 'actions' },
-        next,
-        state.step > 0 && h('button', { class: 'ghost', onclick: () => ask({ ...state, step: state.step - 1 }) }, 'قبلی'),
-        state.step === 0 && h('button', { class: 'ghost', onclick: showQuestion }, 'یه سوال دیگه')
-      )
+      next,
+      state.step > 0 && h('button', { class: 'ghost', onclick: () => ask({ ...state, step: state.step - 1 }) }, icon('arrow_forward'), 'پرسش قبلی'),
+      state.step === 0 && h('button', { class: 'ghost', onclick: showQuestion }, icon('refresh'), 'یک سوال دیگر'),
+      privacyPledge
     ),
-    h('button', {
-      type: 'button',
-      class: 'card coach-cta',
-      onclick: () => switchTab('chat'),
-    }, 'می‌خوای آزادانه با همراه هوشمندت درد و دل کنی؟ گفتگو رو باز کن 💬')
+    coachShortcut
   );
-  if (!step.scale) input.focus();
+  if (!step.scale) inputEl.querySelector('textarea')?.focus();
 }
 
 function setBusy(busy) {
@@ -360,7 +493,7 @@ async function submitAnswer(state, error) {
     if (token !== navigation) return;
     setBusy(false);
     if (err.status === 409) {
-      error.replaceChildren(err.message, ' ', h('button', { class: 'primary', type: 'button', onclick: showQuestion }, 'یه سوال دیگه'));
+      error.replaceChildren(err.message, ' ', h('button', { class: 'primary', type: 'button', onclick: showQuestion }, 'یک سوال دیگر'));
     } else {
       error.textContent = err instanceof OfflineError ? 'اینترنت وصل نیست. جوابت پاک نشده، دوباره بزن.' : err.message;
     }
@@ -370,12 +503,14 @@ async function submitAnswer(state, error) {
 function showDone() {
   view = { name: 'done' };
   screen(
-    h('section', { class: 'card center' },
-      h('p', { class: 'question', tabindex: '-1', 'data-focus': true }, 'ممنون! جوابت در خلوتت ثبت شد 💛'),
-      h('div', { class: 'actions' },
-        h('button', { class: 'primary', onclick: showQuestion }, 'یه سوال دیگه'),
-        h('button', { onclick: () => switchTab('chat') }, 'گفتگو با همراه من 💬'),
-        h('button', { class: 'ghost', onclick: () => switchTab('vault') }, 'خلوت من')
+    h('section', { class: 'card center', style: 'padding: 32px 20px; gap: 18px;' },
+      emblemSvg(54),
+      h('h2', { class: 'lead', tabindex: '-1', 'data-focus': true }, 'ممنون! جوابت در خلوتت ثبت شد 💛'),
+      h('p', { class: 'muted', style: 'margin: 0;' }, 'پاسخ تو در صندوق امن ذخیره شد و در تحلیل‌های هفتگی استفاده می‌شود.'),
+      h('div', { class: 'actions', style: 'width: 100%; justify-content: center;' },
+        h('button', { class: 'primary', onclick: showQuestion }, icon('refresh'), 'یک سوال دیگر'),
+        h('button', { onclick: () => switchTab('chat') }, icon('chat'), 'گفتگو با همراه من'),
+        h('button', { class: 'ghost', onclick: () => switchTab('vault') }, icon('inventory_2'), 'مشاهده در خلوت من')
       )
     ),
     reminderCard()
@@ -389,7 +524,7 @@ async function showChat() {
   if (!dyad) return routeAfterAuth();
 
   view = { name: 'loading' };
-  screen(h('p', { class: 'muted', tabindex: '-1', 'data-focus': true }, 'در حال باز کردن گفتگو…'));
+  screen(h('p', { class: 'muted center', tabindex: '-1', 'data-focus': true }, 'در حال باز کردن گفتگو…'));
   const token = navigation;
   try {
     const qs = new URLSearchParams({ dyad_id: String(dyad.dyad_id) });
@@ -406,67 +541,107 @@ async function showChat() {
 
 function renderChat(dyad, messages) {
   view = { name: 'chat' };
+
+  const coachHeader = h('div', { class: 'coach-header' },
+    h('div', { style: 'display: flex; align-items: center; gap: 8px;' },
+      icon('spa', { style: 'color: var(--primary-container);' }),
+      h('div', {},
+        h('strong', { style: 'display: block; font-size: 0.92rem;' }, `همراه هوشمند رابطه با ${dyad.partner_name}`),
+        h('span', { class: 'muted', style: 'font-size: 0.78rem;' }, 'فضای محرمانه • بدون دسترسی پارتنر')
+      )
+    ),
+    h('span', { class: 'badge' }, icon('lock', { style: 'font-size: 14px;' }), 'امن')
+  );
+
   const list = h('div', { class: 'chat-list', role: 'log', 'aria-live': 'polite' },
     messages.length === 0
-      ? h('p', { class: 'muted center' }, `اینجا فضای امن توئه. هر حسی یا موضوعی درباره رابطه‌ات با ${dyad.partner_name} داری بنویس تا با هم مرور کنیم.`)
+      ? h('div', { class: 'card center', style: 'background: var(--surface-container-low); padding: 24px 16px;' },
+          icon('spa', { style: 'font-size: 32px; color: var(--primary-container);' }),
+          h('p', { class: 'lead', style: 'margin: 6px 0;' }, 'اینجا خلوت امن گفتگوی توئه'),
+          h('p', { class: 'muted', style: 'margin: 0; font-size: 0.85rem;' }, `هر حس، دغدغه یا موضوعی درباره رابطه‌ات با ${dyad.partner_name} داری بنویس تا با هم بررسی کنیم.`)
+        )
       : messages.map((m) => h('div', { class: `chat-bubble ${m.role === 'user' ? 'user' : 'coach'}` },
-          h('p', {}, m.content),
-          m.created_at && h('time', { datetime: m.created_at }, faDate(m.created_at))
+          h('p', { style: 'margin: 0;' }, m.content),
+          h('div', { class: 'chat-meta' },
+            m.created_at && h('time', { datetime: m.created_at }, faDate(m.created_at)),
+            m.role === 'user'
+              ? icon('done_all', { style: 'font-size: 14px; color: var(--primary-container);' })
+              : h('span', {}, '• تحلیل همدلانه')
+          )
         ))
   );
 
   const msgInput = h('textarea', {
-    rows: 3,
+    rows: 2,
     maxlength: 2000,
-    placeholder: 'پیامت رو برای همراه هوشمندت بنویس…',
+    placeholder: 'با همراه دوام گفتگو کن...',
     'aria-label': 'پیام به همراه من',
     'data-focus': true,
+    style: 'border-radius: 20px; padding: 10px 14px;',
   });
   const error = h('p', { class: 'error', role: 'alert' });
-  const sendBtn = h('button', { class: 'primary', type: 'submit' }, 'ارسال پیام');
+  const sendBtn = h('button', { class: 'primary send-btn', type: 'submit', 'aria-label': 'ارسال پیام' },
+    icon('send', { style: 'transform: rotate(180deg);' })
+  );
+
+  const promptChips = h('div', { class: 'prompt-chips' },
+    [
+      'یک ایده برای همراهی امشب ✨',
+      'درباره گفت‌وگوی اخیرمون 💬',
+      'چطور نیازم رو بدون دلخوری بگم؟ 🌿',
+      'فقط می‌خواستم احساسم رو بنویسم 🔒',
+    ].map((promptText) => h('button', {
+      type: 'button',
+      class: 'chip-btn',
+      onclick: () => {
+        msgInput.value = promptText;
+        msgInput.focus();
+      },
+    }, promptText))
+  );
+
+  const sendForm = h('form', {
+    class: 'chat-form',
+    onsubmit: async (e) => {
+      e.preventDefault();
+      const text = msgInput.value.trim();
+      if (!text) return;
+      sendBtn.disabled = true;
+      msgInput.disabled = true;
+      error.textContent = '';
+      const nextMessages = [...messages, { role: 'user', content: text, created_at: new Date().toISOString() }];
+      try {
+        const res = await api('/api/chat/messages', {
+          method: 'POST',
+          body: {
+            dyad_id: dyad.dyad_id,
+            session_id: chatSessionId,
+            message: text,
+            sensitivity_label: defaultSensitivity(),
+          },
+        });
+        chatSessionId = res.session_id;
+        nextMessages.push({ role: 'coach', content: res.reply, created_at: new Date().toISOString() });
+        renderChat(dyad, nextMessages);
+      } catch (err) {
+        error.textContent = err.message;
+        sendBtn.disabled = false;
+        msgInput.disabled = false;
+      }
+    },
+  },
+    h('div', { class: 'chat-input-row' },
+      msgInput,
+      sendBtn
+    ),
+    error
+  );
 
   screen(
-    h('section', { class: 'card chat-card' },
-      h('div', { class: 'row' },
-        h('h2', {}, `همراه من (رابطه با ${dyad.partner_name})`),
-        h('span', { class: 'muted' }, 'کاملاً محرمانه 🔒')
-      ),
-      list,
-      h('form', {
-        class: 'chat-form',
-        onsubmit: async (e) => {
-          e.preventDefault();
-          const text = msgInput.value.trim();
-          if (!text) return;
-          sendBtn.disabled = true;
-          msgInput.disabled = true;
-          error.textContent = '';
-          const nextMessages = [...messages, { role: 'user', content: text, created_at: new Date().toISOString() }];
-          try {
-            const res = await api('/api/chat/messages', {
-              method: 'POST',
-              body: {
-                dyad_id: dyad.dyad_id,
-                session_id: chatSessionId,
-                message: text,
-                sensitivity_label: defaultSensitivity(),
-              },
-            });
-            chatSessionId = res.session_id;
-            nextMessages.push({ role: 'coach', content: res.reply, created_at: new Date().toISOString() });
-            renderChat(dyad, nextMessages);
-          } catch (err) {
-            error.textContent = err.message;
-            sendBtn.disabled = false;
-            msgInput.disabled = false;
-          }
-        },
-      },
-        msgInput,
-        error,
-        h('div', { class: 'actions' }, sendBtn)
-      )
-    )
+    coachHeader,
+    list,
+    promptChips,
+    sendForm
   );
   list.scrollTop = list.scrollHeight;
 }
@@ -478,7 +653,7 @@ async function showDashboard() {
   if (!dyad) return routeAfterAuth();
 
   view = { name: 'loading' };
-  screen(h('p', { class: 'muted', tabindex: '-1', 'data-focus': true }, 'در حال بارگذاری وضعیت و پیشنهادها…'));
+  screen(h('p', { class: 'muted center', tabindex: '-1', 'data-focus': true }, 'در حال بارگذاری وضعیت و پیشنهادها…'));
   const token = navigation;
   try {
     const { brief, shared_view } = await api(`/api/dashboard?dyad_id=${dyad.dyad_id}`);
@@ -488,45 +663,85 @@ async function showDashboard() {
     const briefContent = brief?.content;
     const sharedContent = shared_view?.content;
 
+    const ambientBanner = h('div', { class: 'mood-banner' },
+      h('div', { style: 'display: flex; align-items: center; gap: 8px;' },
+        icon('auto_awesome', { style: 'color: var(--primary-container);' }),
+        h('strong', {}, 'بینش‌ها و پیشنهادهای هوشمند')
+      ),
+      h('span', { class: 'time-tag' }, icon('schedule'), 'تحلیل شبانه')
+    );
+
     screen(
+      ambientBanner,
       !briefContent && !sharedContent
-        ? h('section', { class: 'card center' },
-            h('h2', { tabindex: '-1', 'data-focus': true }, 'هنوز تحلیلی آماده نشده 🌱'),
-            h('p', { class: 'muted' }, 'بعد از اینکه چند روز به سوال‌ها جواب بدی یا با همراهت گفتگو کنی، پیشنهادهای شخصی و نمای کلی رابطه اینجا نمایش داده می‌شن.')
+        ? h('section', { class: 'card center', style: 'padding: 32px 20px;' },
+            emblemSvg(56),
+            h('h2', { tabindex: '-1', 'data-focus': true, style: 'margin: 10px 0 6px;' }, 'هنوز تحلیلی آماده نشده 🌱'),
+            h('p', { class: 'muted', style: 'margin: 0; line-height: 1.6;' }, 'بعد از اینکه چند روز به سوال‌ها جواب بدی یا با همراهت گفتگو کنی، پیشنهادهای شخصی و نمای کلی رابطه اینجا نمایش داده می‌شن.')
           )
         : [
             h('section', { class: 'card' },
-              h('h2', { tabindex: '-1', 'data-focus': true }, 'پیشنهادهای شخصی برای تو'),
+              h('div', { class: 'row' },
+                h('div', { style: 'display: flex; align-items: center; gap: 8px;' },
+                  icon('spa', { style: 'color: var(--primary-container);' }),
+                  h('h2', { tabindex: '-1', 'data-focus': true, style: 'margin: 0; font-size: 1.15rem;' }, 'پیشنهادهای فردی برای تو')
+                ),
+                h('span', { class: 'badge' }, 'اختصاصی شما')
+              ),
               briefContent
                 ? [
-                    h('p', { class: 'lead' }, briefContent.status_note),
-                    briefContent.focus_areas?.length > 0 && h('div', {},
-                      h('h3', {}, 'نقاط تمرکز'),
-                      h('ul', {}, briefContent.focus_areas.map((item) => h('li', {}, item)))
+                    h('p', { class: 'lead', style: 'border-inline-start: 3px solid var(--primary-container); padding-inline-start: 12px;' }, briefContent.status_note),
+                    briefContent.focus_areas?.length > 0 && h('div', { style: 'margin-top: 6px;' },
+                      h('span', { class: 'muted', style: 'font-size: 0.82rem;' }, 'حوزه‌های نیازمند توجه:'),
+                      h('div', { class: 'focus-tags' },
+                        briefContent.focus_areas.map((tag) => h('span', { class: 'focus-tag' }, icon('favorite', { style: 'font-size: 15px; color: var(--primary-container);' }), tag))
+                      )
                     ),
-                    briefContent.suggested_actions?.length > 0 && h('div', {},
-                      h('h3', {}, 'قدم‌های پیشنهادی کوچک'),
-                      h('ul', {}, briefContent.suggested_actions.map((item) => h('li', {}, item)))
+                    briefContent.suggested_actions?.length > 0 && h('div', { style: 'margin-top: 10px; display: flex; flex-direction: column; gap: 8px;' },
+                      h('span', { class: 'muted', style: 'font-size: 0.82rem;' }, 'اقدامات پیشنهادی کوچک امروز:'),
+                      briefContent.suggested_actions.map((act) => h('div', { class: 'action-card' },
+                        h('div', { class: 'action-icon' }, icon('offline_bolt')),
+                        h('div', { style: 'flex: 1;' },
+                          h('p', { style: 'margin: 0; font-weight: 600; font-size: 0.92rem;' }, act)
+                        )
+                      ))
                     ),
                   ]
                 : h('p', { class: 'muted' }, 'پیشنهاد شخصی جدیدی برای امروز ثبت نشده.')
             ),
             h('section', { class: 'card' },
-              h('h2', {}, `نمای کلی رابطه با ${dyad.partner_name}`),
+              h('div', { class: 'row' },
+                h('div', { style: 'display: flex; align-items: center; gap: 8px;' },
+                  icon('diversity_1', { style: 'color: var(--sage);' }),
+                  h('h2', { style: 'margin: 0; font-size: 1.15rem;' }, `نمای کلی رابطه با ${dyad.partner_name}`)
+                ),
+                h('span', { class: 'badge', style: 'background: var(--sage-soft); color: var(--sage);' }, 'فضای مشترک')
+              ),
               sharedContent
                 ? [
                     h('p', { class: 'lead' }, sharedContent.pulse_summary),
-                    sharedContent.broad_trends?.length > 0 && h('div', {},
-                      h('h3', {}, 'روندهای کلی'),
-                      h('ul', {}, sharedContent.broad_trends.map((item) => h('li', {}, item)))
+                    h('div', { class: 'climate-bar' }, h('div', { class: 'climate-fill', style: 'width: 80%;' })),
+                    h('div', { class: 'row', style: 'font-size: 0.78rem; color: var(--muted);' },
+                      h('span', {}, 'تعادل و پایداری مثبت'),
+                      h('span', {}, 'اصطکاک کنترل‌شده')
                     ),
-                    sharedContent.shared_goals?.length > 0 && h('div', {},
-                      h('h3', {}, 'اهداف مشترک'),
-                      h('ul', {}, sharedContent.shared_goals.map((item) => h('li', {}, item)))
+                    sharedContent.broad_trends?.length > 0 && h('div', { style: 'margin-top: 10px;' },
+                      h('strong', { style: 'font-size: 0.9rem;' }, 'روندهای کلی رابطه:'),
+                      h('ul', { style: 'margin: 6px 0 0; padding-inline-start: 18px; line-height: 1.7;' },
+                        sharedContent.broad_trends.map((item) => h('li', {}, item))
+                      )
                     ),
-                    sharedContent.joint_suggestions?.length > 0 && h('div', {},
-                      h('h3', {}, 'پیشنهادهای دونفره'),
-                      h('ul', {}, sharedContent.joint_suggestions.map((item) => h('li', {}, item)))
+                    sharedContent.shared_goals?.length > 0 && h('div', { style: 'margin-top: 10px;' },
+                      h('strong', { style: 'font-size: 0.9rem;' }, 'اهداف مشترک:'),
+                      h('ul', { style: 'margin: 6px 0 0; padding-inline-start: 18px; line-height: 1.7;' },
+                        sharedContent.shared_goals.map((item) => h('li', {}, item))
+                      )
+                    ),
+                    sharedContent.joint_suggestions?.length > 0 && h('div', { style: 'margin-top: 10px;' },
+                      h('strong', { style: 'font-size: 0.9rem;' }, 'پیشنهادهای دونفره:'),
+                      h('ul', { style: 'margin: 6px 0 0; padding-inline-start: 18px; line-height: 1.7;' },
+                        sharedContent.joint_suggestions.map((item) => h('li', {}, item))
+                      )
                     ),
                   ]
                 : h('p', { class: 'muted' }, 'نمای کلی مشترک هنوز آماده نشده.')
@@ -546,7 +761,7 @@ async function showVault() {
   if (!dyad) return routeAfterAuth();
 
   view = { name: 'loading' };
-  screen(h('p', { class: 'muted', tabindex: '-1', 'data-focus': true }, 'در حال بارگذاری خلوت تو…'));
+  screen(h('p', { class: 'muted center', tabindex: '-1', 'data-focus': true }, 'در حال بارگذاری خلوت تو…'));
   const token = navigation;
   try {
     const { entries } = await api(`/api/me/vault?dyad_id=${dyad.dyad_id}`);
@@ -562,20 +777,35 @@ async function showVault() {
       )
     );
 
+    const vaultHero = h('section', { class: 'card', style: 'background: var(--surface-container); gap: 10px;' },
+      h('div', { class: 'row' },
+        h('div', { style: 'display: flex; align-items: center; gap: 8px;' },
+          icon('inventory_2', { style: 'color: var(--primary-container); font-size: 24px;' }),
+          h('h2', { tabindex: '-1', 'data-focus': true, style: 'margin: 0; font-size: 1.2rem;' }, 'صندوق پاسخ‌ها و تاملات گذشته')
+        ),
+        h('span', { class: 'badge' }, `${faDigits(entries.length)} ثبت شده`)
+      ),
+      h('p', { class: 'muted', style: 'margin: 0; font-size: 0.85rem;' }, 'فقط برای چشمان تو؛ غیرقابل مشاهده توسط پارتنر یا دیگران')
+    );
+
     screen(
+      vaultHero,
       h('section', { class: 'card' },
         h('div', { class: 'row' },
-          h('h2', { tabindex: '-1', 'data-focus': true }, 'تنظیمات و حریم خصوصی ⚙︎'),
-          h('button', { class: 'ghost danger', onclick: logout }, 'خروج از حساب')
+          h('h3', { style: 'margin: 0; font-size: 1.05rem;' }, 'تنظیمات و حریم پژوهشی ⚙︎'),
+          h('button', { class: 'ghost danger', onclick: logout }, icon('logout'), 'خروج از حساب')
         ),
-        h('p', { class: 'muted' }, `حساب کاربری: ${me.person.display_name} (${me.person.invite_code}) · رضایت‌نامه پژوهشی: ${me.consent?.research_access ? 'فعال' : 'غیرفعال'}`),
-        h('label', { for: 'default-sensitivity' }, 'سطح حساسیت پیش‌فرض نوشته‌ها'),
+        h('p', { class: 'muted', style: 'margin: 0;' }, `حساب: ${me.person.display_name} (${me.person.invite_code}) · رضایت پژوهشی: ${me.consent?.research_access ? 'فعال' : 'غیرفعال'}`),
+        h('label', { for: 'default-sensitivity' }, 'سطح حساسیت پیش‌فرض ثبت‌ها'),
         sensitivitySelect
       ),
       reminderSettings(),
-      h('h2', {}, `نوشته‌های خصوصی من (${entries.length ? faDigits(entries.length) : '۰'})`),
+      h('div', { class: 'row', style: 'margin-top: 8px;' },
+        h('h3', { style: 'margin: 0; font-size: 1.1rem;' }, `نوشته‌های من (${faDigits(entries.length)})`),
+        h('span', { class: 'muted', style: 'font-size: 0.82rem;' }, 'به ترتیب جدیدترین')
+      ),
       entries.length === 0
-        ? h('p', { class: 'muted' }, 'هنوز جوابی یا یادداشتی ثبت نکردی.')
+        ? h('p', { class: 'muted center' }, 'هنوز جوابی یا یادداشتی ثبت نکردی.')
         : entries.map(renderVaultEntry)
     );
   } catch (err) {
@@ -590,24 +820,30 @@ function renderVaultEntry(entry) {
     try { parsed = JSON.parse(entry.content); } catch { parsed = { question_text: 'سوال روز', answer: entry.content, follow_ups: [] }; }
     return h('article', { class: 'card answer' },
       h('div', { class: 'row' },
-        h('span', { class: 'badge' }, 'سوال روز'),
-        h('time', { datetime: entry.created_at }, faDate(entry.created_at))
+        h('span', { class: 'category-badge' }, icon('quiz', { style: 'font-size: 15px;' }), 'سوال روز'),
+        h('time', { datetime: entry.created_at, class: 'time-tag' }, icon('schedule', { style: 'font-size: 14px;' }), faDate(entry.created_at))
       ),
-      h('h3', {}, parsed.question_text),
-      h('p', {}, faDigits(parsed.answer)),
-      (parsed.follow_ups || []).map((f) => h('div', { class: 'follow' }, h('h4', {}, f.question), h('p', {}, f.answer)))
+      h('h3', { style: 'margin: 0; font-size: 1.05rem;' }, parsed.question_text),
+      h('div', { class: 'scale-feedback', style: 'justify-content: flex-start;' },
+        icon('favorite', { style: 'font-size: 16px;' }),
+        h('span', {}, SCALE_LABELS[parsed.answer] || `پاسخ: ${faDigits(parsed.answer)}`)
+      ),
+      (parsed.follow_ups || []).map((f) => h('div', { class: 'follow' },
+        h('h4', { style: 'margin: 0;' }, f.question),
+        h('p', { style: 'margin: 4px 0 0;' }, f.answer)
+      ))
     );
   }
   return h('article', { class: 'card answer' },
     h('div', { class: 'row' },
-      h('span', { class: 'badge' }, 'گفتگو با همراه'),
-      h('time', { datetime: entry.created_at }, faDate(entry.created_at))
+      h('span', { class: 'badge' }, icon('chat', { style: 'font-size: 15px;' }), 'گفتگو با همراه'),
+      h('time', { datetime: entry.created_at, class: 'time-tag' }, icon('schedule', { style: 'font-size: 14px;' }), faDate(entry.created_at))
     ),
-    h('p', {}, entry.content)
+    h('p', { style: 'margin: 0; line-height: 1.65;' }, entry.content)
   );
 }
 
-const INSTALL_HINT = 'برای یادآوری، اول برنامه رو به صفحه اصلی اضافه کن';
+const INSTALL_HINT = 'برای دریافت یادآوری، اول برنامه رو به صفحه اصلی گوشی اضافه کن.';
 
 function reminderCard() {
   if (storage.get(REMINDER_ASKED_KEY)) return null;
@@ -633,7 +869,7 @@ function reminderCard() {
         yes.disabled = no.disabled = false;
       }
     },
-  }, 'آره');
+  }, 'آره، بفرست');
   const no = h('button', { class: 'ghost', onclick: () => { storage.set(REMINDER_ASKED_KEY, true); card.remove(); } }, 'نه، ممنون');
   const card = h('section', { class: 'card' },
     h('p', { class: 'lead' }, 'یادآوری روزانه بفرستم؟ (۱۰ صبح و ۱۰ شب)'),
@@ -654,7 +890,7 @@ function reminderSettings() {
     if (notificationPermission() !== 'denied') return false;
     toggle.checked = false;
     toggle.disabled = true;
-    hint.textContent = 'اجازه‌ی اعلان رو از تنظیمات گوشی بده';
+    hint.textContent = 'اجازه‌ی اعلان رو از تنظیمات گوشی بده.';
     return true;
   };
 
@@ -680,7 +916,13 @@ function reminderSettings() {
   }
 
   return h('section', { class: 'card' },
-    h('label', { class: 'check', for: 'reminders' }, toggle, 'یادآوری روزانه (۱۰ صبح و ۱۰ شب)'),
+    h('div', { class: 'row' },
+      h('label', { class: 'check', for: 'reminders' },
+        toggle,
+        h('span', { style: 'font-weight: 600;' }, 'یادآوری روزانه (۱۰ صبح و ۱۰ شب)')
+      ),
+      icon('notifications', { style: 'color: var(--primary-container);' })
+    ),
     hint,
     message);
 }
@@ -715,15 +957,17 @@ if ('serviceWorker' in navigator) {
 }
 
 async function boot() {
-  screen(h('p', { class: 'muted', tabindex: '-1', 'data-focus': true }, 'در حال بارگذاری…'));
+  screen(h('p', { class: 'muted center', tabindex: '-1', 'data-focus': true }, 'در حال بارگذاری…'));
   try {
     me = await api('/api/me');
     routeAfterAuth();
-  } catch {
-    showInviteLogin();
+  } catch (err) {
+    if (err.status === 401) {
+      showInviteLogin();
+      return;
+    }
+    showError(err, boot);
   }
 }
 
 boot();
-
-if (new URLSearchParams(location.search).has('new')) history.replaceState(null, '', '/');

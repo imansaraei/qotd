@@ -1,4 +1,4 @@
-import { h, api, faDigits, faDate } from './ui.js';
+import { h, icon, emblemSvg, api, faDigits, faDate } from './ui.js';
 
 const root = document.getElementById('admin');
 let tab = 'overview';
@@ -27,21 +27,25 @@ const GATE_LABELS = {
 };
 
 function layout(...children) {
-  const tabButton = (name, label, show) => h('button', {
+  const tabButton = (name, label, iconName, show) => h('button', {
     class: tab === name ? 'tab active' : 'tab',
     onclick: () => { tab = name; guarded(show); },
-  }, label);
+  }, icon(iconName, { style: 'font-size: 18px;' }), h('span', {}, label));
+
   root.replaceChildren(
     h('header', { class: 'bar wide' },
-      h('h1', {}, 'پنل ادمین و پژوهش'),
-      h('nav', {},
-        h('a', { href: '/' }, 'برگشت به برنامه'),
-        tabButton('overview', 'افراد و زوج‌ها', showOverview),
-        tabButton('questions', 'سوال‌ها', showQuestions),
-        tabButton('models', 'تحلیل‌گر و مدل‌ها', showModels),
-        tabButton('vault', 'صندوق پژوهشی', showVault),
-        tabButton('gate', 'گزارش دروازه امنیت', showGateLogs),
-        h('button', { class: 'ghost', onclick: logout }, 'خروج'))),
+      h('div', { class: 'brand' },
+        emblemSvg(30),
+        h('h1', { style: 'font-size: 1.15rem;' }, 'دوام · پنل مدیریت و پژوهش')
+      ),
+      h('nav', { style: 'display: flex; gap: 6px; flex-wrap: wrap; align-items: center;' },
+        tabButton('overview', 'افراد و زوج‌ها', 'group', showOverview),
+        tabButton('questions', 'سوال‌ها', 'quiz', showQuestions),
+        tabButton('models', 'تحلیل‌گر و مدل‌ها', 'insights', showModels),
+        tabButton('vault', 'صندوق پژوهشی', 'inventory_2', showVault),
+        tabButton('gate', 'دروازه امنیت', 'security', showGateLogs),
+        h('a', { href: '/', class: 'dyad-pill', style: 'text-decoration: none;' }, icon('arrow_forward', { style: 'font-size: 16px;' }), 'برنامه کاربر'),
+        h('button', { class: 'ghost danger', style: 'min-height: 36px; padding: 4px 10px;', onclick: logout }, icon('logout', { style: 'font-size: 16px;' }), 'خروج'))),
     h('main', { class: 'screen wide' }, ...children));
   document.querySelector('[data-focus]')?.focus();
 }
