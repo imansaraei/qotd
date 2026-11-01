@@ -87,4 +87,32 @@ describe('Task 4: User invite login, consent gate, daily answer, chat, and dashb
     expect(logoutRes.status).toBe(200);
     expect(logoutRes.headers.get('set-cookie')).toContain('Max-Age=0');
   });
+
+  it('filters daily questions based on multiple dyad_types', async () => {
+    const p1 = await createPerson(env.DB, { displayName: 'رضا' });
+    const p2 = await createPerson(env.DB, { displayName: 'مهدی' });
+    const dyadFriends = await createDyad(env.DB, { dyadType: 'friends', personAId: p1.person_id, roleA: 'user', personBId: p2.person_id, roleB: 'partner' });
+    const dyadColleagues = await createDyad(env.DB, { dyadType: 'colleagues', personAId: p1.person_id, roleA: 'user', personBId: p2.person_id, roleB: 'partner' });
+
+    // Question for friends and colleagues
+    const qFriendsOnly = await createQuestion(env.DB, {
+      text: 'سوال اختصاصی دوستان',
+      category: 'general',
+      dyad_types: 'friends',
+      answer_type: 'text',
+      active: true,
+    });
+
+    const loginRes = await call('/api/auth/invite', { method: 'POST', body: { invite_code: p1.invite_code } });
+    const cookie = loginRes.headers.get('set-cookie').split(';')[0];
+    await call('/api/me/consent', { method: 'POST', cookie, body: { research_access: false } });
+
+    // Friends dyad gets the friends question
+    const resFriends = await call(`/api/me/question?dyad_id=${dyadFriends.dyad_id}`, { cookie });
+    expect(resFriends.status).toBe(200);
+    expect(resFriends.data.question.dyad_types).toBe('friends');
+
+    // Clean up
+    await env.DB.prepare('DELETE FROM daily_questions WHERE question_id = ?').bind(qFriendsOnly).run();
+  });
 });

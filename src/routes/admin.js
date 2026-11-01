@@ -13,6 +13,7 @@ import {
   createPerson,
   listPeopleAndDyads,
   createDyad,
+  deleteDyad,
   updateDyadApiKey,
   listResearchVault,
   listRelationshipModels,
@@ -38,6 +39,7 @@ export const adminRoutes = [
   { method: 'GET', pattern: /^\/api\/admin\/overview$/, guard: requireAdmin, handler: getOverview },
   { method: 'POST', pattern: /^\/api\/admin\/people$/, guard: requireAdmin, handler: postPerson },
   { method: 'POST', pattern: /^\/api\/admin\/dyads$/, guard: requireAdmin, handler: postDyad },
+  { method: 'DELETE', pattern: /^\/api\/admin\/dyads\/(\d+)$/, guard: requireAdmin, handler: removeDyad },
   { method: 'POST', pattern: /^\/api\/admin\/dyads\/(\d+)\/api-key$/, guard: requireAdmin, handler: postDyadApiKey },
   { method: 'POST', pattern: /^\/api\/admin\/dyads\/(\d+)\/analyze$/, guard: requireAdmin, handler: postAnalyzeDyad },
   { method: 'GET', pattern: /^\/api\/admin\/questions$/, guard: requireAdmin, handler: getQuestions },
@@ -122,6 +124,13 @@ async function postDyad({ request, env }) {
   const roleB = body?.role_b === 'user' ? 'user' : 'partner';
   const created = await createDyad(env.DB, { dyadType, personAId, roleA, personBId, roleB });
   return json(created, 201);
+}
+
+async function removeDyad({ env, params }) {
+  const dyadId = Number(params[0]);
+  if (!Number.isInteger(dyadId)) return fail(400, 'شناسه رابطه نامعتبره.');
+  const result = await deleteDyad(env.DB, dyadId);
+  return json(result);
 }
 
 async function postAnalyzeDyad({ env, params }) {

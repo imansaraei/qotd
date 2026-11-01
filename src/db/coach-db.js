@@ -1,4 +1,4 @@
-const QUESTION_COLUMNS = 'question_id, text, category, dyad_type, answer_type, active, created_at';
+const QUESTION_COLUMNS = 'question_id, text, category, dyad_type, dyad_types, answer_type, active, created_at';
 
 async function attachQuestionFollowUps(db, rows) {
   if (rows.length === 0) return [];
@@ -12,6 +12,7 @@ async function attachQuestionFollowUps(db, rows) {
     text: row.text,
     category: row.category,
     dyad_type: row.dyad_type,
+    dyad_types: row.dyad_types || (row.dyad_type === 'all' ? 'all' : row.dyad_type),
     answer_type: row.answer_type,
     active: row.active === 1,
     created_at: row.created_at,
@@ -113,10 +114,14 @@ export async function recordConsent(db, personId, { consentVersion = 'v1', resea
 }
 
 export async function listActiveQuestionsForDyad(db, dyadType = 'all') {
-  const { results } = await db
-    .prepare(`SELECT ${QUESTION_COLUMNS} FROM daily_questions WHERE active = 1 AND (dyad_type = 'all' OR dyad_type = ?) ORDER BY question_id`)
-    .bind(dyadType || 'all')
-    .all();
+  let query = `SELECT ${QUESTION_COLUMNS} FROM daily_questions WHERE active = 1`;
+  const args = [];
+  if (dyadType && dyadType !== 'all') {
+    query += " AND (dyad_type = 'all' OR dyad_type = ? OR (dyad_types IS NOT NULL AND (dyad_types = 'all' OR (',' || dyad_types || ',') LIKE ?)))";
+    args.push(dyadType, `%,${dyadType},%`);
+  }
+  query += ' ORDER BY question_id';
+  const { results } = await db.prepare(query).bind(...args).all();
   return attachQuestionFollowUps(db, results);
 }
 

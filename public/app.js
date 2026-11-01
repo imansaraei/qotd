@@ -916,12 +916,12 @@ function reminderSettings() {
   }
 
   return h('section', { class: 'card' },
-    h('div', { class: 'row' },
-      h('label', { class: 'check', for: 'reminders' },
-        toggle,
-        h('span', { style: 'font-weight: 600;' }, 'یادآوری روزانه (۱۰ صبح و ۱۰ شب)')
+    h('div', { class: 'reminder-row' },
+      h('div', { class: 'reminder-info' },
+        icon('notifications', { style: 'color: var(--primary); font-size: 22px;' }),
+        h('label', { for: 'reminders', style: 'font-weight: 600; cursor: pointer; user-select: none;' }, 'یادآوری روزانه (۱۰ صبح و ۱۰ شب)')
       ),
-      icon('notifications', { style: 'color: var(--primary-container);' })
+      toggle
     ),
     hint,
     message);

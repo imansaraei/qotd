@@ -85,6 +85,7 @@ export function buildVaultAnswer(question, body, membership) {
 }
 
 const VALID_DYAD_TYPES = ['all', 'couple', 'manager_employee', 'colleagues', 'friends'];
+const BASE_DYAD_TYPES = ['couple', 'manager_employee', 'colleagues', 'friends'];
 const MAX_QUESTION = 500;
 
 // Validates the admin's question form. max_score only makes sense for scale questions.
@@ -94,8 +95,29 @@ export function parseQuestionInput(body) {
   if (!text || text.length > MAX_QUESTION) return { error: `متن سوال لازمه (حداکثر ${MAX_QUESTION} حرف).` };
   if (!['text', 'scale'].includes(body.answer_type)) return { error: 'نوع جواب نامعتبره.' };
   const category = clean(body.category) || 'general';
-  const dyadType = body.dyad_type ?? 'all';
-  if (!VALID_DYAD_TYPES.includes(dyadType)) return { error: 'نوع رابطه نامعتبره.' };
+
+  let dyadTypesStr = 'all';
+  let dyadType = 'all';
+
+  if (body.dyad_types) {
+    const rawList = Array.isArray(body.dyad_types)
+      ? body.dyad_types
+      : String(body.dyad_types).split(',').map((s) => s.trim()).filter(Boolean);
+    if (rawList.includes('all') || rawList.length === 0 || rawList.length >= BASE_DYAD_TYPES.length) {
+      dyadTypesStr = 'all';
+      dyadType = 'all';
+    } else {
+      const filtered = rawList.filter((t) => BASE_DYAD_TYPES.includes(t));
+      if (filtered.length === 0) return { error: 'نوع رابطه نامعتبره.' };
+      dyadTypesStr = filtered.join(',');
+      dyadType = filtered.length === 1 ? filtered[0] : 'all';
+    }
+  } else {
+    dyadType = body.dyad_type ?? 'all';
+    if (!VALID_DYAD_TYPES.includes(dyadType)) return { error: 'نوع رابطه نامعتبره.' };
+    dyadTypesStr = dyadType === 'all' ? 'all' : dyadType;
+  }
+
   const rawFollowUps = body.follow_ups ?? [];
   if (!Array.isArray(rawFollowUps)) return { error: 'سوال‌های تکمیلی نامعتبرن.' };
 
@@ -111,7 +133,17 @@ export function parseQuestionInput(body) {
     followUps.push({ text: followUpText, max_score: maxScore });
   }
 
-  return { value: { text, category, dyad_type: dyadType, answer_type: body.answer_type, active: body.active !== false, follow_ups: followUps } };
+  return {
+    value: {
+      text,
+      category,
+      dyad_type: dyadType,
+      dyad_types: dyadTypesStr,
+      answer_type: body.answer_type,
+      active: body.active !== false,
+      follow_ups: followUps,
+    },
+  };
 }
 
 // The cron POSTs to every stored endpoint, so only the browsers' real push services are accepted.

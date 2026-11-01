@@ -27,7 +27,7 @@
   --secondary-fixed: #f2e0c8;
   --on-secondary-fixed: #231a0c;
   --on-secondary-fixed-variant: #504534;
-  --on-secondary-container: #6f6350;
+  --on-secondary-container: #3f3526;
   --sage: #406255;
   --sage-soft: #ebf2ed;
   --error: #ba1a1a;
@@ -334,7 +334,19 @@ button, input, textarea, select { font: inherit; color: inherit; }
   font-weight: 600;
   border-radius: var(--radius-full);
   background: var(--accent-soft);
-  color: var(--accent);
+  color: #7c2d12;
+  border: 1px solid rgba(194, 65, 12, 0.18);
+}
+.badge.inactive {
+  background: var(--surface-container-high);
+  color: var(--muted);
+  border-color: var(--border);
+}
+@media (prefers-color-scheme: dark) {
+  .badge {
+    color: #fed7aa;
+    border-color: rgba(251, 146, 60, 0.25);
+  }
 }
 
 /* Scale Rating Grid (1 to 5) */
@@ -380,9 +392,15 @@ button, input, textarea, select { font: inherit; color: inherit; }
   padding: 8px 12px;
   border-radius: 12px;
   background: var(--surface-container-low);
-  color: var(--primary-container);
+  color: #7c2d12;
   font-size: 0.85rem;
-  font-weight: 600;
+  font-weight: 700;
+  border: 1px solid var(--border);
+}
+@media (prefers-color-scheme: dark) {
+  .scale-feedback {
+    color: #fed7aa;
+  }
 }
 
 /* Inputs & Form Controls */
@@ -631,16 +649,23 @@ button.danger:hover { background: #fee2e2; }
 /* Switch & Controls */
 input[role='switch'] {
   appearance: none;
+  -webkit-appearance: none;
   flex: none;
+  flex-shrink: 0;
   position: relative;
-  width: 50px;
+  width: 50px !important;
+  min-width: 50px !important;
+  max-width: 50px !important;
   height: 30px;
   padding: 0;
+  margin: 0;
   border: none;
   border-radius: 999px;
   background: var(--surface-container-highest);
   cursor: pointer;
   transition: background 0.2s ease;
+  display: inline-block;
+  vertical-align: middle;
 }
 input[role='switch']::before {
   content: '';
@@ -658,8 +683,55 @@ input[role='switch']:checked { background: var(--primary-container); }
 input[role='switch']:checked::before { transform: translateX(-20px); }
 input[role='switch']:disabled { opacity: 0.5; cursor: default; }
 
+.reminder-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.reminder-info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+
 .check { display: flex; align-items: center; gap: 8px; cursor: pointer; }
-.check input { width: auto; }
+.check input:not([role='switch']) { width: auto; }
+
+/* Checkbox Grid for Admin */
+.checkbox-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 12px 14px;
+  background: var(--surface-container-low);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+}
+.checkbox-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+  user-select: none;
+  padding: 4px 8px;
+  border-radius: 8px;
+  transition: background 0.15s ease;
+}
+.checkbox-item:hover {
+  background: var(--surface-container);
+}
+.checkbox-item input[type='checkbox'] {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--primary-container);
+  cursor: pointer;
+}
 
 /* Admin Dashboard Specific */
 .admin-card {

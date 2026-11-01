@@ -7,6 +7,7 @@ const GUARDED = [
   ['GET', '/api/admin/overview'],
   ['POST', '/api/admin/people'],
   ['POST', '/api/admin/dyads'],
+  ['DELETE', '/api/admin/dyads/1'],
   ['POST', '/api/admin/dyads/1/api-key'],
   ['POST', '/api/admin/dyads/1/analyze'],
   ['GET', '/api/admin/questions'],
@@ -117,6 +118,55 @@ describe('admin questions', () => {
       expect(r.data.error).toBeTypeOf('string');
     }
     expect((await call('/api/admin/questions', { cookie })).data.questions).toEqual([]);
+  });
+
+  it('supports questions targeting specific dyad_types via checkboxes', async () => {
+    const cookie = await loginCookie();
+    const created = await call('/api/admin/questions', {
+      method: 'POST',
+      cookie,
+      body: {
+        text: 'سوال اختصاصی زوج و دوستان',
+        answer_type: 'text',
+        dyad_types: ['couple', 'friends'],
+      },
+    });
+    expect(created.status).toBe(201);
+    const { id } = created.data;
+
+    const listRes = await call('/api/admin/questions', { cookie });
+    const q = listRes.data.questions.find((item) => item.id === id);
+    expect(q.dyad_types).toBe('couple,friends');
+    expect(q.dyad_types_list).toEqual(['couple', 'friends']);
+
+    // Clean up
+    await call(`/api/admin/questions/${id}`, { method: 'DELETE', cookie });
+  });
+});
+
+describe('admin dyads', () => {
+  it('creates and deletes a dyad', async () => {
+    const cookie = await loginCookie();
+    const pA = (await call('/api/admin/people', { method: 'POST', cookie, body: { display_name: 'آلیس' } })).data;
+    const pB = (await call('/api/admin/people', { method: 'POST', cookie, body: { display_name: 'باب' } })).data;
+
+    const dyadRes = await call('/api/admin/dyads', {
+      method: 'POST',
+      cookie,
+      body: { dyad_type: 'friends', person_a_id: pA.person_id, person_b_id: pB.person_id },
+    });
+    expect(dyadRes.status).toBe(201);
+    const { dyad_id: dyadId } = dyadRes.data;
+
+    const overviewBefore = (await call('/api/admin/overview', { cookie })).data;
+    expect(overviewBefore.dyads.some((d) => d.dyad_id === dyadId)).toBe(true);
+
+    const delRes = await call(`/api/admin/dyads/${dyadId}`, { method: 'DELETE', cookie });
+    expect(delRes.status).toBe(200);
+    expect(delRes.data.ok).toBe(true);
+
+    const overviewAfter = (await call('/api/admin/overview', { cookie })).data;
+    expect(overviewAfter.dyads.some((d) => d.dyad_id === dyadId)).toBe(false);
   });
 });
 

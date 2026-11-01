@@ -1,6 +1,6 @@
 import { generateInviteCode } from '../auth.js';
 
-const QUESTION_COLUMNS = 'question_id, text, category, dyad_type, answer_type, active, created_at';
+const QUESTION_COLUMNS = 'question_id, text, category, dyad_type, dyad_types, answer_type, active, created_at';
 
 export async function createPerson(db, { displayName, email = null }) {
   const now = new Date().toISOString();
@@ -286,17 +286,25 @@ async function attachFollowUps(db, rows) {
     .prepare('SELECT id, question_id, text, position, max_score FROM question_follow_ups ORDER BY question_id, position')
     .all();
   const byQuestion = Map.groupBy(results, (f) => f.question_id);
-  return rows.map((q) => ({
-    id: q.question_id,
-    question_id: q.question_id,
-    text: q.text,
-    category: q.category,
-    dyad_type: q.dyad_type,
-    answer_type: q.answer_type,
-    active: q.active === 1,
-    created_at: q.created_at,
-    follow_ups: byQuestion.get(q.question_id) ?? [],
-  }));
+  return rows.map((q) => {
+    const dyadTypesStr = q.dyad_types || (q.dyad_type === 'all' ? 'all' : q.dyad_type);
+    const dyadTypesList = dyadTypesStr === 'all'
+      ? ['couple', 'manager_employee', 'colleagues', 'friends']
+      : dyadTypesStr.split(',').filter(Boolean);
+    return {
+      id: q.question_id,
+      question_id: q.question_id,
+      text: q.text,
+      category: q.category,
+      dyad_type: q.dyad_type,
+      dyad_types: dyadTypesStr,
+      dyad_types_list: dyadTypesList,
+      answer_type: q.answer_type,
+      active: q.active === 1,
+      created_at: q.created_at,
+      follow_ups: byQuestion.get(q.question_id) ?? [],
+    };
+  });
 }
 
 export async function listQuestions(db, { activeOnly = false, dyadType } = {}) {
@@ -304,8 +312,8 @@ export async function listQuestions(db, { activeOnly = false, dyadType } = {}) {
   const args = [];
   if (activeOnly) clauses.push('active = 1');
   if (dyadType && dyadType !== 'all') {
-    clauses.push("(dyad_type = 'all' OR dyad_type = ?)");
-    args.push(dyadType);
+    clauses.push("(dyad_type = 'all' OR dyad_type = ? OR (dyad_types IS NOT NULL AND (dyad_types = 'all' OR (',' || dyad_types || ',') LIKE ?)))");
+    args.push(dyadType, `%,${dyadType},%`);
   }
   const where = clauses.length ? ` WHERE ${clauses.join(' AND ')}` : '';
   const { results } = await db
@@ -329,14 +337,15 @@ function followUpStatements(db, questionId, followUps = []) {
 export async function createQuestion(db, input) {
   const row = await db
     .prepare(`
-      INSERT INTO daily_questions (text, category, dyad_type, answer_type, active, created_at)
-      VALUES (?, ?, ?, ?, ?, ?)
+      INSERT INTO daily_questions (text, category, dyad_type, dyad_types, answer_type, active, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
       RETURNING question_id
     `)
     .bind(
       input.text,
       input.category ?? 'general',
       input.dyad_type ?? 'all',
+      input.dyad_types ?? input.dyad_type ?? 'all',
       input.answer_type ?? 'text',
       input.active === false ? 0 : 1,
       new Date().toISOString(),
@@ -354,11 +363,12 @@ export async function updateQuestion(db, id, input) {
   if (!exists) return false;
   await db.batch([
     db
-      .prepare('UPDATE daily_questions SET text = ?, category = ?, dyad_type = ?, answer_type = ?, active = ? WHERE question_id = ?')
+      .prepare('UPDATE daily_questions SET text = ?, category = ?, dyad_type = ?, dyad_types = ?, answer_type = ?, active = ? WHERE question_id = ?')
       .bind(
         input.text,
         input.category ?? 'general',
         input.dyad_type ?? 'all',
+        input.dyad_types ?? input.dyad_type ?? 'all',
         input.answer_type ?? 'text',
         input.active === false ? 0 : 1,
         id,
@@ -374,4 +384,18 @@ export async function deleteQuestion(db, id) {
     .bind(id)
     .run();
   return meta.changes > 0;
+}
+
+export async function deleteDyad(db, dyadId) {
+  await db.batch([
+    db.prepare('DELETE FROM dyad_members WHERE dyad_id = ?').bind(dyadId),
+    db.prepare('DELETE FROM chat_sessions WHERE dyad_id = ?').bind(dyadId),
+    db.prepare('DELETE FROM vault_entries WHERE dyad_id = ?').bind(dyadId),
+    db.prepare('DELETE FROM briefs WHERE dyad_id = ?').bind(dyadId),
+    db.prepare('DELETE FROM shared_views WHERE dyad_id = ?').bind(dyadId),
+    db.prepare('DELETE FROM relationship_models WHERE dyad_id = ?').bind(dyadId),
+    db.prepare('DELETE FROM research_annotations WHERE dyad_id = ?').bind(dyadId),
+    db.prepare('DELETE FROM dyads WHERE dyad_id = ?').bind(dyadId),
+  ]);
+  return { ok: true, dyad_id: dyadId };
 }

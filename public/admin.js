@@ -13,6 +13,13 @@ const DYAD_TYPE_LABELS = {
   friends: 'دوست',
 };
 
+const SPECIFIC_DYAD_TYPES = [
+  ['couple', 'زوج'],
+  ['manager_employee', 'مدیر و کارمند'],
+  ['colleagues', 'همکار'],
+  ['friends', 'دوست'],
+];
+
 const HEALTH_LABELS = {
   thriving: 'پویا و شکوفا',
   steady: 'پایدار',
@@ -254,7 +261,19 @@ async function showOverview(flashText = '') {
               }, 'مشاهده مدل‌ها'),
               h('button', {
                 onclick: () => { selectedDyadId = d.dyad_id; tab = 'vault'; guarded(showVault); },
-              }, 'صندوق پژوهشی')),
+              }, 'صندوق پژوهشی'),
+              h('button', {
+                class: 'ghost danger',
+                onclick: async () => {
+                  if (!confirm(`آیا از حذف رابطه D-${faDigits(d.dyad_id)} و تمام پیام‌ها و تحلیل‌های آن مطمئن هستید؟`)) return;
+                  try {
+                    await api(`/api/admin/dyads/${d.dyad_id}`, { method: 'DELETE' });
+                    guarded(showOverview);
+                  } catch (err) {
+                    alert(`خطا در حذف رابطه: ${err.message}`);
+                  }
+                },
+              }, icon('delete', { style: 'font-size: 16px;' }), 'حذف رابطه')),
             analyzeStatus);
         }))));
 }
@@ -279,7 +298,9 @@ async function showQuestions() {
       h('p', { class: 'muted' }, [
         q.answer_type === 'scale' ? 'امتیاز ۱ تا ۵' : 'متنی',
         `دسته: ${q.category || 'general'}`,
-        DYAD_TYPE_LABELS[q.dyad_type || 'all'] || q.dyad_type,
+        q.dyad_types === 'all' || !q.dyad_types
+          ? 'همه روابط'
+          : q.dyad_types.split(',').map((t) => DYAD_TYPE_LABELS[t] || t).join('، '),
         !q.active && 'غیرفعال',
         q.follow_ups.length > 0 && `${faDigits(q.follow_ups.length)} سوال تکمیلی`,
       ].filter(Boolean).join(' · ')),
@@ -337,16 +358,32 @@ function removeQuestion(q) {
 
 function editQuestion(q) {
   navigation++;
+  const allTypeKeys = SPECIFIC_DYAD_TYPES.map(([k]) => k);
+  let initialSelectedTypes;
+  if (q) {
+    if (q.dyad_types) {
+      initialSelectedTypes = q.dyad_types === 'all' ? [...allTypeKeys] : q.dyad_types.split(',').filter(Boolean);
+    } else if (q.dyad_type && q.dyad_type !== 'all') {
+      initialSelectedTypes = [q.dyad_type];
+    } else {
+      initialSelectedTypes = [...allTypeKeys];
+    }
+  } else {
+    initialSelectedTypes = [...allTypeKeys];
+  }
+
+  const selectedTypes = new Set(initialSelectedTypes);
+
   const draft = q
     ? {
         text: q.text,
         category: q.category || 'general',
-        dyad_type: q.dyad_type || 'all',
+        dyad_types: Array.from(selectedTypes),
         answer_type: q.answer_type,
         active: q.active,
         follow_ups: q.follow_ups.map(({ text, max_score }) => ({ text, max_score })),
       }
-    : { text: '', category: 'general', dyad_type: 'all', answer_type: 'text', active: true, follow_ups: [] };
+    : { text: '', category: 'general', dyad_types: Array.from(selectedTypes), answer_type: 'text', active: true, follow_ups: [] };
   const error = h('p', { class: 'error', role: 'alert' });
 
   const move = (i, delta) => {
@@ -358,10 +395,18 @@ function editQuestion(q) {
   const save = async (event) => {
     event.preventDefault();
     if (saveButton.disabled) return;
+    if (selectedTypes.size === 0) {
+      error.textContent = 'حداقل یک نوع رابطه را انتخاب کنید.';
+      return;
+    }
     saveButton.disabled = true;
     const token = navigation;
     try {
-      await api(q ? `/api/admin/questions/${q.id}` : '/api/admin/questions', { method: q ? 'PUT' : 'POST', body: draft });
+      const payload = {
+        ...draft,
+        dyad_types: selectedTypes.size === allTypeKeys.length ? ['all'] : Array.from(selectedTypes),
+      };
+      await api(q ? `/api/admin/questions/${q.id}` : '/api/admin/questions', { method: q ? 'PUT' : 'POST', body: payload });
       if (token !== navigation) return;
       await showQuestions();
     } catch (err) {
@@ -399,6 +444,36 @@ function editQuestion(q) {
 
   let firstRender = true;
   function render(focusId = document.activeElement?.id) {
+    const allChecked = selectedTypes.size === allTypeKeys.length;
+    const dyadCheckboxes = h('div', { class: 'checkbox-group' },
+      h('label', { class: 'checkbox-item' },
+        h('input', {
+          type: 'checkbox',
+          id: 'dt-all',
+          checked: allChecked,
+          onchange: (event) => {
+            if (event.target.checked) allTypeKeys.forEach((k) => selectedTypes.add(k));
+            else selectedTypes.clear();
+            render();
+          },
+        }),
+        h('span', {}, 'انتخاب همه')),
+      ...SPECIFIC_DYAD_TYPES.map(([typeKey, typeLabel]) =>
+        h('label', { class: 'checkbox-item' },
+          h('input', {
+            type: 'checkbox',
+            id: `dt-${typeKey}`,
+            checked: selectedTypes.has(typeKey),
+            onchange: (event) => {
+              if (event.target.checked) selectedTypes.add(typeKey);
+              else selectedTypes.delete(typeKey);
+              render();
+            },
+          }),
+          h('span', {}, typeLabel))
+      )
+    );
+
     layout(h('form', { class: 'card', onsubmit: save },
       h('h2', { tabindex: '-1', 'data-focus': firstRender || null }, q ? 'ویرایش سوال' : 'سوال جدید'),
       h('label', { for: 'q-text' }, 'متن سوال'),
@@ -406,9 +481,8 @@ function editQuestion(q) {
       h('p', { class: 'hint' }, 'برای اسم پارتنر {پارتنر} و برای اسم خود کاربر {اسم} بنویس.'),
       h('label', { for: 'q-category' }, 'دسته‌بندی پژوهشی'),
       h('input', { id: 'q-category', value: draft.category, oninput: (event) => { draft.category = event.target.value; } }),
-      h('label', { for: 'q-dyad-type' }, 'نوع رابطه'),
-      h('select', { id: 'q-dyad-type', onchange: (event) => { draft.dyad_type = event.target.value; } },
-        Object.entries(DYAD_TYPE_LABELS).map(([val, label]) => h('option', { value: val, selected: draft.dyad_type === val }, label))),
+      h('label', {}, 'نوع رابطه (انتخاب چندگانه)'),
+      dyadCheckboxes,
       h('label', { for: 'q-type' }, 'نوع جواب'),
       h('select', { id: 'q-type', onchange: (event) => { draft.answer_type = event.target.value; render(); } },
         h('option', { value: 'text', selected: draft.answer_type === 'text' }, 'متنی'),
