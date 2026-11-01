@@ -441,7 +441,7 @@ function ask(state) {
         h('p', { class: 'muted', style: 'margin: 2px 0 0; font-size: 0.8rem;' }, 'می‌خوای آزادانه با همراه هوشمندت درد و دل کنی؟')
       )
     ),
-    h('span', { class: 'badge', style: 'background: #ffffff; color: var(--primary-container); flex-shrink: 0;' },
+    h('span', { class: 'badge', style: 'flex-shrink: 0;' },
       h('span', {}, 'گفتگو 💬')
     )
   );
