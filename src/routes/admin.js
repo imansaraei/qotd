@@ -1,5 +1,13 @@
 import { json, fail, readJson } from '../http.js';
-import { isAdmin, checkPassword, createSessionCookie, clearSessionCookie } from '../auth.js';
+import {
+  isAdmin,
+  getAdminSession,
+  checkPassword,
+  hashPassword,
+  verifyPassword,
+  createSessionCookie,
+  clearSessionCookie,
+} from '../auth.js';
 import { parseQuestionInput } from '../validate.js';
 import {
   listQuestions as listLegacyQuestions,
@@ -14,6 +22,9 @@ import {
   listPeopleAndDyads,
   createDyad,
   deleteDyad,
+  assignDyad,
+  ensureDefaultAdmins,
+  listAdminUsers,
   updateDyadApiKey,
   listResearchVault,
   listRelationshipModels,
@@ -30,16 +41,38 @@ import { runAnalystForDyad } from '../agents/analyst.js';
 import { resolveDyadApiKey } from '../agents/gemini.js';
 import { pushConfigured, sendTestReminder, PUSH_UNAVAILABLE } from '../push.js';
 
-const requireAdmin = async ({ request, env }) =>
-  (await isAdmin(request, env.SESSION_SECRET)) ? null : fail(401, 'اول وارد شو.');
+const requireAdmin = async (ctx) => {
+  const session = await getAdminSession(ctx.request, ctx.env.SESSION_SECRET);
+  if (!session) return fail(401, 'اول وارد شو.');
+  await ensureDefaultAdmins(ctx.env.DB);
+  let user = null;
+  try {
+    user = await ctx.env.DB
+      .prepare('SELECT user_id, username, display_name, must_change_password FROM admin_users WHERE user_id = ?')
+      .bind(session.userId)
+      .first();
+  } catch {
+    // Before migration
+  }
+  ctx.admin = {
+    user_id: user?.user_id ?? session.userId,
+    username: user?.username ?? 'iman',
+    display_name: user?.display_name ?? 'Iman',
+    must_change_password: Boolean(user?.must_change_password),
+  };
+  return null;
+};
 
 export const adminRoutes = [
   { method: 'POST', pattern: /^\/api\/admin\/login$/, handler: login },
   { method: 'POST', pattern: /^\/api\/admin\/logout$/, handler: logout },
+  { method: 'GET', pattern: /^\/api\/admin\/me$/, guard: requireAdmin, handler: getAdminMe },
+  { method: 'POST', pattern: /^\/api\/admin\/change-password$/, guard: requireAdmin, handler: postChangePassword },
   { method: 'GET', pattern: /^\/api\/admin\/overview$/, guard: requireAdmin, handler: getOverview },
   { method: 'POST', pattern: /^\/api\/admin\/people$/, guard: requireAdmin, handler: postPerson },
   { method: 'POST', pattern: /^\/api\/admin\/dyads$/, guard: requireAdmin, handler: postDyad },
   { method: 'DELETE', pattern: /^\/api\/admin\/dyads\/(\d+)$/, guard: requireAdmin, handler: removeDyad },
+  { method: 'POST', pattern: /^\/api\/admin\/dyads\/(\d+)\/assign$/, guard: requireAdmin, handler: postAssignDyad },
   { method: 'POST', pattern: /^\/api\/admin\/dyads\/(\d+)\/api-key$/, guard: requireAdmin, handler: postDyadApiKey },
   { method: 'POST', pattern: /^\/api\/admin\/dyads\/(\d+)\/analyze$/, guard: requireAdmin, handler: postAnalyzeDyad },
   { method: 'GET', pattern: /^\/api\/admin\/questions$/, guard: requireAdmin, handler: getQuestions },
@@ -55,18 +88,80 @@ export const adminRoutes = [
 ];
 
 async function login({ request, env }) {
-  if (!env.ADMIN_PASSWORD || !env.SESSION_SECRET) return fail(500, 'رمز ادمین هنوز تنظیم نشده.');
+  if (!env.SESSION_SECRET) return fail(500, 'کلید نشست هنوز تنظیم نشده.');
+  await ensureDefaultAdmins(env.DB);
   const body = await readJson(request);
-  if (!(await checkPassword(body?.password, env.ADMIN_PASSWORD, env.SESSION_SECRET))) return fail(401, 'رمز اشتباهه.');
-  return json({ ok: true }, 200, { 'set-cookie': await createSessionCookie(env.SESSION_SECRET) });
+  const username = typeof body?.username === 'string' ? body.username.trim().toLowerCase() : '';
+  const password = typeof body?.password === 'string' ? body.password : '';
+
+  // Fallback for legacy single-password login / tests without username
+  if (!username && env.ADMIN_PASSWORD) {
+    if (!(await checkPassword(password, env.ADMIN_PASSWORD, env.SESSION_SECRET))) {
+      return fail(401, 'رمز اشتباهه.');
+    }
+    const adminUser = await env.DB.prepare('SELECT user_id, username, display_name, must_change_password FROM admin_users WHERE user_id = 1').first();
+    const cookie = await createSessionCookie(env.SESSION_SECRET, 1);
+    return json({
+      ok: true,
+      admin: {
+        user_id: 1,
+        username: adminUser?.username || 'iman',
+        display_name: adminUser?.display_name || 'Iman',
+        must_change_password: Boolean(adminUser?.must_change_password),
+      },
+    }, 200, { 'set-cookie': cookie });
+  }
+
+  if (!username || !password) return fail(400, 'نام کاربری و رمز عبور لازم است.');
+
+  let user = null;
+  try {
+    user = await env.DB.prepare(
+      'SELECT user_id, username, display_name, password_hash, must_change_password FROM admin_users WHERE LOWER(username) = ?'
+    ).bind(username).first();
+  } catch {
+    // If admin_users doesn't exist
+  }
+
+  if (!user || !(await verifyPassword(password, user.password_hash))) {
+    return fail(401, 'نام کاربری یا رمز عبور اشتباه است.');
+  }
+
+  const cookie = await createSessionCookie(env.SESSION_SECRET, user.user_id);
+  return json({
+    ok: true,
+    admin: {
+      user_id: user.user_id,
+      username: user.username,
+      display_name: user.display_name,
+      must_change_password: Boolean(user.must_change_password),
+    },
+  }, 200, { 'set-cookie': cookie });
+}
+
+async function getAdminMe({ admin }) {
+  return json({ ok: true, admin });
+}
+
+async function postChangePassword({ request, env, admin }) {
+  const body = await readJson(request);
+  const newPassword = typeof body?.new_password === 'string' ? body.new_password.trim() : '';
+  if (!newPassword || newPassword.length < 3 || newPassword.length > 80) {
+    return fail(400, 'رمز عبور جدید باید حداقل ۳ حرف باشد.');
+  }
+  const newHash = await hashPassword(newPassword);
+  await env.DB.prepare('UPDATE admin_users SET password_hash = ?, must_change_password = 0 WHERE user_id = ?')
+    .bind(newHash, admin.user_id)
+    .run();
+  return json({ ok: true, message: 'رمز عبور با موفقیت به‌روزرسانی شد.' });
 }
 
 async function logout() {
   return json({ ok: true }, 200, { 'set-cookie': clearSessionCookie });
 }
 
-async function getOverview({ env }) {
-  const { people, dyads } = await listPeopleAndDyads(env.DB);
+async function getOverview({ env, admin }) {
+  const { people, dyads, admin_users } = await listPeopleAndDyads(env.DB);
   return json({
     people,
     dyads: dyads.map((d) => {
@@ -82,6 +177,8 @@ async function getOverview({ env }) {
         api_key_masked: maskedKey,
       };
     }),
+    admin_users: admin_users ?? [],
+    current_admin: admin,
   });
 }
 
@@ -122,7 +219,8 @@ async function postDyad({ request, env }) {
   }
   const roleA = body?.role_a === 'partner' ? 'partner' : 'user';
   const roleB = body?.role_b === 'user' ? 'user' : 'partner';
-  const created = await createDyad(env.DB, { dyadType, personAId, roleA, personBId, roleB });
+  const assignedAdminId = Number.isInteger(Number(body?.assigned_admin_id)) ? Number(body.assigned_admin_id) : null;
+  const created = await createDyad(env.DB, { dyadType, personAId, roleA, personBId, roleB, assignedAdminId });
   return json(created, 201);
 }
 
@@ -130,6 +228,32 @@ async function removeDyad({ env, params }) {
   const dyadId = Number(params[0]);
   if (!Number.isInteger(dyadId)) return fail(400, 'شناسه رابطه نامعتبره.');
   const result = await deleteDyad(env.DB, dyadId);
+  return json(result);
+}
+
+async function postAssignDyad({ request, env, admin, params }) {
+  const dyadId = Number(params[0]);
+  if (!Number.isInteger(dyadId) || dyadId <= 0) return fail(400, 'شناسه رابطه نامعتبره.');
+  const dyad = await env.DB.prepare('SELECT dyad_id, assigned_admin_id FROM dyads WHERE dyad_id = ?').bind(dyadId).first();
+  if (!dyad) return fail(404, 'این رابطه پیدا نشد.');
+
+  // Once assigned, only the assigned admin can reassign to another admin
+  if (dyad.assigned_admin_id !== null && dyad.assigned_admin_id !== admin.user_id) {
+    return fail(403, 'فقط مدیر مسئول این رابطه می‌تواند آن را به دیگری واگذار کند.');
+  }
+
+  const body = await readJson(request);
+  const targetAdminId = body?.admin_user_id === null || body?.admin_user_id === '' || body?.admin_user_id === undefined
+    ? null
+    : Number(body.admin_user_id);
+
+  if (targetAdminId !== null) {
+    if (!Number.isInteger(targetAdminId) || targetAdminId <= 0) return fail(400, 'شناسه مدیر نامعتبره.');
+    const targetUser = await env.DB.prepare('SELECT user_id FROM admin_users WHERE user_id = ?').bind(targetAdminId).first();
+    if (!targetUser) return fail(400, 'این مدیر وجود ندارد.');
+  }
+
+  const result = await assignDyad(env.DB, dyadId, targetAdminId);
   return json(result);
 }
 
@@ -197,19 +321,58 @@ async function getModels({ env, url }) {
   return json({ models, briefs, shared_views });
 }
 
-async function getResearchVault({ env, url }) {
+async function getResearchVault({ env, admin, url }) {
   const dyadIdParam = url.searchParams.get('dyad_id');
   const dyadId = dyadIdParam ? Number(dyadIdParam) : null;
   if (dyadIdParam && (!Number.isInteger(dyadId) || dyadId <= 0)) {
     return fail(400, 'شناسه رابطه نامعتبره.');
   }
-  const [vault, annotations] = await Promise.all([
-    listResearchVault(env.DB, { dyadId }),
-    Number.isInteger(dyadId) ? listResearchAnnotations(env.DB, { dyadId }) : Promise.resolve([]),
-  ]);
-  const entries = Array.isArray(vault?.entries) ? vault.entries : vault;
-  const coach_messages = vault?.coach_messages ?? [];
-  return json({ entries, coach_messages, annotations });
+
+  let isAssigned = false;
+  let assignedAdminName = null;
+  let assignedAdminId = null;
+
+  if (Number.isInteger(dyadId)) {
+    let dyad = null;
+    try {
+      dyad = await env.DB.prepare(`
+        SELECT d.dyad_id, d.assigned_admin_id, u.display_name AS assigned_admin_name
+        FROM dyads d
+        LEFT JOIN admin_users u ON u.user_id = d.assigned_admin_id
+        WHERE d.dyad_id = ?
+      `).bind(dyadId).first();
+    } catch {
+      dyad = await env.DB.prepare('SELECT dyad_id FROM dyads WHERE dyad_id = ?').bind(dyadId).first();
+    }
+    if (dyad) {
+      assignedAdminId = dyad.assigned_admin_id ?? null;
+      assignedAdminName = dyad.assigned_admin_name ?? null;
+      isAssigned = dyad.assigned_admin_id === admin.user_id;
+    }
+  }
+
+  // Annotations are always visible for all admins
+  const annotations = Number.isInteger(dyadId)
+    ? await listResearchAnnotations(env.DB, { dyadId })
+    : [];
+
+  // Vault entries and coach messages are ONLY visible to the assigned admin
+  let entries = [];
+  let coach_messages = [];
+  if (isAssigned) {
+    const vault = await listResearchVault(env.DB, { dyadId });
+    entries = Array.isArray(vault?.entries) ? vault.entries : vault;
+    coach_messages = vault?.coach_messages ?? [];
+  }
+
+  return json({
+    entries,
+    coach_messages,
+    annotations,
+    can_view_vault: isAssigned,
+    assigned_admin_id: assignedAdminId,
+    assigned_admin_name: assignedAdminName,
+  });
 }
 
 async function postResearchAnnotation({ request, env }) {

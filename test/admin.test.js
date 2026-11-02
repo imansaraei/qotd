@@ -5,9 +5,12 @@ import { createSessionCookie } from '../src/auth.js';
 
 const GUARDED = [
   ['GET', '/api/admin/overview'],
+  ['GET', '/api/admin/me'],
+  ['POST', '/api/admin/change-password'],
   ['POST', '/api/admin/people'],
   ['POST', '/api/admin/dyads'],
   ['DELETE', '/api/admin/dyads/1'],
+  ['POST', '/api/admin/dyads/1/assign'],
   ['POST', '/api/admin/dyads/1/api-key'],
   ['POST', '/api/admin/dyads/1/analyze'],
   ['GET', '/api/admin/questions'],
@@ -167,6 +170,118 @@ describe('admin dyads', () => {
 
     const overviewAfter = (await call('/api/admin/overview', { cookie })).data;
     expect(overviewAfter.dyads.some((d) => d.dyad_id === dyadId)).toBe(false);
+  });
+
+  it('supports 3 admin users (Iman, Fatemeh, Mohammad), first-time password change, dyad assignment permissions, and vault isolation', async () => {
+    // 1. Log in with initial credentials for Iman, Fatemeh, Mohammad
+    const loginIman = await call('/api/admin/login', { method: 'POST', body: { username: 'iman', password: 'Iman' } });
+    expect(loginIman.status).toBe(200);
+    expect(loginIman.data.admin).toMatchObject({ username: 'iman', display_name: 'Iman', must_change_password: true });
+    const cookieIman = loginIman.headers.get('set-cookie').split(';')[0];
+
+    const loginFatemeh = await call('/api/admin/login', { method: 'POST', body: { username: 'Fatemeh', password: 'Fatemeh' } });
+    expect(loginFatemeh.status).toBe(200);
+    expect(loginFatemeh.data.admin).toMatchObject({ username: 'fatemeh', display_name: 'Fatemeh', must_change_password: true });
+    const cookieFatemeh = loginFatemeh.headers.get('set-cookie').split(';')[0];
+
+    const loginMohammad = await call('/api/admin/login', { method: 'POST', body: { username: 'mohammad', password: 'Mohammad' } });
+    expect(loginMohammad.status).toBe(200);
+    expect(loginMohammad.data.admin).toMatchObject({ username: 'mohammad', display_name: 'Mohammad', must_change_password: true });
+    const cookieMohammad = loginMohammad.headers.get('set-cookie').split(';')[0];
+
+    // Invalid login
+    expect((await call('/api/admin/login', { method: 'POST', body: { username: 'iman', password: 'wrong' } })).status).toBe(401);
+    expect((await call('/api/admin/login', { method: 'POST', body: { username: 'unknown', password: 'any' } })).status).toBe(401);
+
+    // 2. Change password on first login for Fatemeh
+    const changePassRes = await call('/api/admin/change-password', {
+      method: 'POST',
+      cookie: cookieFatemeh,
+      body: { new_password: 'FatemehNewPass123' },
+    });
+    expect(changePassRes.status).toBe(200);
+
+    // Verify Fatemeh can log in with new password and must_change_password is now false
+    const loginFatemehNew = await call('/api/admin/login', { method: 'POST', body: { username: 'fatemeh', password: 'FatemehNewPass123' } });
+    expect(loginFatemehNew.status).toBe(200);
+    expect(loginFatemehNew.data.admin.must_change_password).toBe(false);
+
+    // 3. Create Dyad and test assignment rules
+    const pA = (await call('/api/admin/people', { method: 'POST', cookie: cookieIman, body: { display_name: 'سارا' } })).data;
+    const pB = (await call('/api/admin/people', { method: 'POST', cookie: cookieIman, body: { display_name: 'دارا' } })).data;
+    const dyad = (await call('/api/admin/dyads', {
+      method: 'POST',
+      cookie: cookieIman,
+      body: { dyad_type: 'couple', person_a_id: pA.person_id, person_b_id: pB.person_id },
+    })).data;
+
+    // Consent and an answer so vault has data
+    await env.DB.prepare('INSERT INTO consents (person_id, consent_version, research_access, agreed_at) VALUES (?, ?, 1, ?)')
+      .bind(pA.person_id, 'v1', new Date().toISOString()).run();
+    await env.DB.prepare("INSERT INTO vault_entries (person_id, dyad_id, source, content, sensitivity_label, created_at) VALUES (?, ?, 'daily_answer', ?, 'normal', ?)")
+      .bind(pA.person_id, dyad.dyad_id, JSON.stringify({ question_text: 'چطوری؟', answer: 'خوبم' }), new Date().toISOString()).run();
+
+    // Initially unassigned: neither Fatemeh nor Mohammad sees vault entries
+    const vaultUnassigned = await call(`/api/admin/research/vault?dyad_id=${dyad.dyad_id}`, { cookie: cookieFatemeh });
+    expect(vaultUnassigned.data.can_view_vault).toBe(false);
+    expect(vaultUnassigned.data.entries).toEqual([]);
+
+    // Fatemeh assigns dyad to herself (allowed because unassigned)
+    const assignToFatemeh = await call(`/api/admin/dyads/${dyad.dyad_id}/assign`, {
+      method: 'POST',
+      cookie: cookieFatemeh,
+      body: { admin_user_id: 2 },
+    });
+    expect(assignToFatemeh.status).toBe(200);
+
+    // Now Fatemeh CAN see the vault entries
+    const vaultFatemeh = await call(`/api/admin/research/vault?dyad_id=${dyad.dyad_id}`, { cookie: cookieFatemeh });
+    expect(vaultFatemeh.data.can_view_vault).toBe(true);
+    expect(vaultFatemeh.data.entries).toHaveLength(1);
+
+    // Mohammad CANNOT see the vault entries (hidden)
+    const vaultMohammad = await call(`/api/admin/research/vault?dyad_id=${dyad.dyad_id}`, { cookie: cookieMohammad });
+    expect(vaultMohammad.data.can_view_vault).toBe(false);
+    expect(vaultMohammad.data.entries).toEqual([]);
+
+    // Mohammad tries to steal / reassign the dyad: 403 Forbidden!
+    const stealAttempt = await call(`/api/admin/dyads/${dyad.dyad_id}/assign`, {
+      method: 'POST',
+      cookie: cookieMohammad,
+      body: { admin_user_id: 3 },
+    });
+    expect(stealAttempt.status).toBe(403);
+
+    // But research annotations are visible and submittable by all admins!
+    const annRes = await call('/api/admin/research/annotations', {
+      method: 'POST',
+      cookie: cookieMohammad,
+      body: { dyad_id: dyad.dyad_id, note: 'مشاهده محمد', tags: ['tag1'] },
+    });
+    expect(annRes.status).toBe(201);
+
+    const vaultNotesFatemeh = await call(`/api/admin/research/vault?dyad_id=${dyad.dyad_id}`, { cookie: cookieFatemeh });
+    expect(vaultNotesFatemeh.data.annotations.some((a) => a.note === 'مشاهده محمد')).toBe(true);
+
+    const vaultNotesMohammad = await call(`/api/admin/research/vault?dyad_id=${dyad.dyad_id}`, { cookie: cookieMohammad });
+    expect(vaultNotesMohammad.data.annotations.some((a) => a.note === 'مشاهده محمد')).toBe(true);
+
+    // Only assigned admin (Fatemeh) can reassign: Fatemeh reassigns to Mohammad
+    const reassignRes = await call(`/api/admin/dyads/${dyad.dyad_id}/assign`, {
+      method: 'POST',
+      cookie: cookieFatemeh,
+      body: { admin_user_id: 3 },
+    });
+    expect(reassignRes.status).toBe(200);
+
+    // Now Mohammad CAN see vault, and Fatemeh CANNOT
+    const vaultMohammadAfter = await call(`/api/admin/research/vault?dyad_id=${dyad.dyad_id}`, { cookie: cookieMohammad });
+    expect(vaultMohammadAfter.data.can_view_vault).toBe(true);
+    expect(vaultMohammadAfter.data.entries).toHaveLength(1);
+
+    const vaultFatemehAfter = await call(`/api/admin/research/vault?dyad_id=${dyad.dyad_id}`, { cookie: cookieFatemeh });
+    expect(vaultFatemehAfter.data.can_view_vault).toBe(false);
+    expect(vaultFatemehAfter.data.entries).toEqual([]);
   });
 });
 

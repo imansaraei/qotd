@@ -20,7 +20,38 @@ export async function createPerson(db, { displayName, email = null }) {
   throw new Error('Failed to generate unique invite code');
 }
 
+export async function ensureDefaultAdmins(db) {
+  try {
+    const row = await db.prepare('SELECT COUNT(*) as count FROM admin_users').first();
+    if (row && row.count > 0) return;
+    const now = new Date().toISOString();
+    await db.batch([
+      db.prepare('INSERT OR IGNORE INTO admin_users (user_id, username, display_name, password_hash, must_change_password, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+        .bind(1, 'iman', 'Iman', 'salt_iman:/7qBT+I0txtWRtoWVeIvufCvvAYOu4WliT3JKN3jVrY=', 1, now),
+      db.prepare('INSERT OR IGNORE INTO admin_users (user_id, username, display_name, password_hash, must_change_password, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+        .bind(2, 'fatemeh', 'Fatemeh', 'salt_fatemeh:nVKDlDZSAHFPYQ6bntuRA8WXwUaaTTZBHYenmrL48JQ=', 1, now),
+      db.prepare('INSERT OR IGNORE INTO admin_users (user_id, username, display_name, password_hash, must_change_password, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+        .bind(3, 'mohammad', 'Mohammad', 'salt_mohammad:0cAWwbM+7qMtmwq8E8QpUxfd84xZ7nyI83Hco6mKhy0=', 1, now),
+    ]);
+  } catch {
+    // Table may not exist yet
+  }
+}
+
+export async function listAdminUsers(db) {
+  await ensureDefaultAdmins(db);
+  try {
+    const { results } = await db
+      .prepare('SELECT user_id, username, display_name, must_change_password, created_at FROM admin_users ORDER BY user_id ASC')
+      .all();
+    return results;
+  } catch {
+    return [];
+  }
+}
+
 export async function listPeopleAndDyads(db) {
+  await ensureDefaultAdmins(db);
   const { results: peopleRows } = await db
     .prepare(`
       SELECT p.person_id, p.display_name, p.invite_code, p.email, p.created_at,
@@ -31,9 +62,24 @@ export async function listPeopleAndDyads(db) {
     `)
     .all();
 
-  const { results: dyadRows } = await db
-    .prepare('SELECT dyad_id, dyad_type, status, created_at, api_key FROM dyads ORDER BY dyad_id ASC')
-    .all();
+  let dyadRows = [];
+  try {
+    const res = await db
+      .prepare(`
+        SELECT d.dyad_id, d.dyad_type, d.status, d.created_at, d.api_key, d.assigned_admin_id,
+               u.display_name AS assigned_admin_name
+        FROM dyads d
+        LEFT JOIN admin_users u ON u.user_id = d.assigned_admin_id
+        ORDER BY d.dyad_id ASC
+      `)
+      .all();
+    dyadRows = res.results;
+  } catch {
+    const res = await db
+      .prepare('SELECT dyad_id, dyad_type, status, created_at, api_key FROM dyads ORDER BY dyad_id ASC')
+      .all();
+    dyadRows = res.results;
+  }
 
   const { results: memberRows } = await db
     .prepare(`
@@ -45,6 +91,7 @@ export async function listPeopleAndDyads(db) {
     .all();
 
   const membersByDyad = Map.groupBy(memberRows, (m) => m.dyad_id);
+  const adminUsers = await listAdminUsers(db);
 
   return {
     people: peopleRows.map((p) => ({
@@ -55,14 +102,15 @@ export async function listPeopleAndDyads(db) {
       ...d,
       members: membersByDyad.get(d.dyad_id) ?? [],
     })),
+    admin_users: adminUsers,
   };
 }
 
-export async function createDyad(db, { dyadType, personAId, roleA = 'user', personBId, roleB = 'partner' }) {
+export async function createDyad(db, { dyadType, personAId, roleA = 'user', personBId, roleB = 'partner', assignedAdminId = null }) {
   const now = new Date().toISOString();
   const dyadRow = await db
-    .prepare('INSERT INTO dyads (dyad_type, status, created_at) VALUES (?, \'active\', ?) RETURNING dyad_id')
-    .bind(dyadType, now)
+    .prepare('INSERT INTO dyads (dyad_type, status, assigned_admin_id, created_at) VALUES (?, \'active\', ?, ?) RETURNING dyad_id')
+    .bind(dyadType, assignedAdminId, now)
     .first();
 
   await db.batch([
@@ -84,6 +132,14 @@ export async function updateDyadApiKey(db, { dyadId, apiKey }) {
     .bind(cleanKey, dyadId)
     .run();
   return { dyad_id: dyadId, api_key: cleanKey };
+}
+
+export async function assignDyad(db, dyadId, adminUserId) {
+  await db
+    .prepare('UPDATE dyads SET assigned_admin_id = ? WHERE dyad_id = ?')
+    .bind(adminUserId ?? null, dyadId)
+    .run();
+  return { ok: true, dyad_id: dyadId, assigned_admin_id: adminUserId ?? null };
 }
 
 export async function listResearchVault(db, { dyadId }) {

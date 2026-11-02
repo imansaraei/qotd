@@ -14,7 +14,7 @@ describe('Task 5: Admin & Research 5-tab routes', () => {
 
     const dyad = await call('/api/admin/dyads', {
       method: 'POST', cookie,
-      body: { dyad_type: 'couple', person_a_id: p1.data.person_id, role_a: 'user', person_b_id: p2.data.person_id, role_b: 'partner' },
+      body: { dyad_type: 'couple', person_a_id: p1.data.person_id, role_a: 'user', person_b_id: p2.data.person_id, role_b: 'partner', assigned_admin_id: 1 },
     });
     expect(dyad.status).toBe(201);
 

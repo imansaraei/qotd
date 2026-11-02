@@ -26,20 +26,64 @@ export async function checkPassword(given, expected, secret) {
   return sameString(await sign(secret, given), await sign(secret, expected));
 }
 
-export async function createSessionCookie(secret, now = Date.now()) {
-  const expires = String(Math.floor(now / 1000) + MAX_AGE);
-  return `${SESSION_COOKIE}=${expires}.${await sign(secret, expires)}; ${ATTRIBUTES}; Max-Age=${MAX_AGE}`;
+export async function hashPassword(password, salt = crypto.randomUUID().replace(/-/g, '')) {
+  const data = encoder.encode(`${salt}:${password}`);
+  const hashBuffer = await crypto.subtle.digest('SHA-256', data);
+  const hash = btoa(String.fromCharCode(...new Uint8Array(hashBuffer)));
+  return `${salt}:${hash}`;
+}
+
+export async function verifyPassword(password, storedHash) {
+  if (typeof password !== 'string' || !storedHash || !storedHash.includes(':')) return false;
+  const [salt] = storedHash.split(':');
+  const computed = await hashPassword(password, salt);
+  return sameString(computed, storedHash);
+}
+
+export async function createSessionCookie(secret, userIdOrNow = 1, now = Date.now()) {
+  let userId = 1;
+  let currentNow = now;
+  if (typeof userIdOrNow === 'number' && userIdOrNow > 1000000000) {
+    currentNow = userIdOrNow;
+    userId = 1;
+  } else if (typeof userIdOrNow === 'number') {
+    userId = userIdOrNow;
+  }
+  const expires = String(Math.floor(currentNow / 1000) + MAX_AGE);
+  if (userId === 1) {
+    return `${SESSION_COOKIE}=${expires}.${await sign(secret, expires)}; ${ATTRIBUTES}; Max-Age=${MAX_AGE}`;
+  }
+  const payload = `${userId}.${expires}`;
+  return `${SESSION_COOKIE}=${payload}.${await sign(secret, payload)}; ${ATTRIBUTES}; Max-Age=${MAX_AGE}`;
 }
 
 export const clearSessionCookie = `${SESSION_COOKIE}=; ${ATTRIBUTES}; Max-Age=0`;
 
+export async function getAdminSession(request, secret, now = Date.now()) {
+  if (!secret) return null;
+  const cookieHeader = request.headers.get('cookie') ?? '';
+  const threePartMatch = cookieHeader.match(new RegExp(`(?:^|;\\s*)${SESSION_COOKIE}=(\\d+)\\.(\\d+)\\.([\\w-]+)`));
+  if (threePartMatch) {
+    const [, userIdStr, expires, signature] = threePartMatch;
+    if (Number(expires) * 1000 < now) return null;
+    const expectedSig = await sign(secret, `${userIdStr}.${expires}`);
+    if (!sameString(expectedSig, signature)) return null;
+    return { userId: Number(userIdStr) };
+  }
+  const twoPartMatch = cookieHeader.match(new RegExp(`(?:^|;\\s*)${SESSION_COOKIE}=(\\d+)\\.([\\w-]+)`));
+  if (twoPartMatch) {
+    const [, expires, signature] = twoPartMatch;
+    if (Number(expires) * 1000 < now) return null;
+    const expectedSig = await sign(secret, expires);
+    if (!sameString(expectedSig, signature)) return null;
+    return { userId: 1 };
+  }
+  return null;
+}
+
 export async function isAdmin(request, secret, now = Date.now()) {
-  if (!secret) return false;
-  const match = (request.headers.get('cookie') ?? '').match(new RegExp(`(?:^|;\\s*)${SESSION_COOKIE}=(\\d+)\\.([\\w-]+)`));
-  if (!match) return false;
-  const [, expires, signature] = match;
-  if (Number(expires) * 1000 < now) return false;
-  return sameString(await sign(secret, expires), signature);
+  const session = await getAdminSession(request, secret, now);
+  return session !== null;
 }
 
 export async function createUserToken(personId, secret, now = Date.now()) {

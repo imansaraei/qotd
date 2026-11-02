@@ -4,6 +4,8 @@ const root = document.getElementById('admin');
 let tab = 'overview';
 let navigation = 0;
 let selectedDyadId = null;
+let currentAdmin = null;
+let allAdminUsers = [];
 
 const DYAD_TYPE_LABELS = {
   all: 'همه روابط',
@@ -51,6 +53,16 @@ function layout(...children) {
         tabButton('models', 'تحلیل‌گر و مدل‌ها', 'insights', showModels),
         tabButton('vault', 'صندوق پژوهشی', 'inventory_2', showVault),
         tabButton('gate', 'دروازه امنیت', 'security', showGateLogs),
+        h('div', { class: 'dyad-pill', style: 'max-width: none; background: var(--surface-container-high);' },
+          icon('account_circle', { style: 'font-size: 16px;' }),
+          h('span', {}, currentAdmin?.display_name || 'ادمین')
+        ),
+        h('button', {
+          class: 'ghost',
+          style: 'min-height: 36px; padding: 4px 8px; font-size: 0.8rem;',
+          title: 'تغییر رمز عبور',
+          onclick: () => showChangePassword(false),
+        }, icon('key', { style: 'font-size: 15px;' }), 'تغییر رمز'),
         h('a', { href: '/', class: 'dyad-pill', style: 'text-decoration: none;' }, icon('arrow_forward', { style: 'font-size: 16px;' }), 'برنامه کاربر'),
         h('button', { class: 'ghost danger', style: 'min-height: 36px; padding: 4px 10px;', onclick: logout }, icon('logout', { style: 'font-size: 16px;' }), 'خروج'))),
     h('main', { class: 'screen wide' }, ...children));
@@ -60,6 +72,18 @@ function layout(...children) {
 async function guarded(load) {
   const token = ++navigation;
   try {
+    if (!currentAdmin) {
+      try {
+        const meRes = await api('/api/admin/me');
+        currentAdmin = meRes.admin;
+      } catch {
+        // Will throw below if 401
+      }
+    }
+    if (currentAdmin?.must_change_password) {
+      showChangePassword(true);
+      return;
+    }
     await load();
   } catch (err) {
     if (token !== navigation) return;
@@ -70,38 +94,99 @@ async function guarded(load) {
 
 function showLogin(message = '') {
   navigation++;
-  const password = h('input', { type: 'password', id: 'password', required: true, autocomplete: 'current-password' });
+  const username = h('input', { type: 'text', id: 'username', required: true, autocomplete: 'username', placeholder: 'iman / fatemeh / mohammad' });
+  const password = h('input', { type: 'password', id: 'password', required: true, autocomplete: 'current-password', placeholder: 'رمز عبور' });
   const error = h('p', { class: 'error', role: 'alert' }, message);
   root.replaceChildren(h('main', { class: 'screen' }, h('a', { href: '/' }, 'برگشت به برنامه'), h('form', {
     class: 'card',
     onsubmit: async (event) => {
       event.preventDefault();
       try {
-        await api('/api/admin/login', { method: 'POST', body: { password: password.value } });
+        const res = await api('/api/admin/login', {
+          method: 'POST',
+          body: { username: username.value.trim().toLowerCase(), password: password.value },
+        });
+        currentAdmin = res.admin;
         tab = 'overview';
-        guarded(showOverview);
+        if (currentAdmin?.must_change_password) {
+          showChangePassword(true);
+        } else {
+          guarded(showOverview);
+        }
       } catch (err) {
         error.textContent = err.message;
       }
     },
   },
-    h('h1', {}, 'ورود ادمین'),
-    h('label', { for: 'password' }, 'رمز'), password,
+    h('h1', {}, 'ورود به پنل مدیریت'),
+    h('p', { class: 'muted', style: 'margin: 0; font-size: 0.85rem;' }, 'کاربران مجاز: Iman, Fatemeh, Mohammad'),
+    h('label', { for: 'username' }, 'نام کاربری'), username,
+    h('label', { for: 'password' }, 'رمز عبور'), password,
     error,
     h('button', { class: 'primary', type: 'submit' }, 'ورود'))));
-  password.focus();
+  username.focus();
+}
+
+function showChangePassword(isMandatory = true) {
+  navigation++;
+  const newPass = h('input', { type: 'password', id: 'new-pass', required: true, minlength: 3, placeholder: 'حداقل ۳ حرف' });
+  const confirmPass = h('input', { type: 'password', id: 'confirm-pass', required: true, minlength: 3, placeholder: 'تکرار رمز عبور جدید' });
+  const error = h('p', { class: 'error', role: 'alert' });
+
+  root.replaceChildren(h('main', { class: 'screen' },
+    h('form', {
+      class: 'card',
+      onsubmit: async (event) => {
+        event.preventDefault();
+        if (newPass.value !== confirmPass.value) {
+          error.textContent = 'رمز عبور جدید و تکرار آن یکسان نیستند.';
+          return;
+        }
+        try {
+          await api('/api/admin/change-password', {
+            method: 'POST',
+            body: { new_password: newPass.value },
+          });
+          if (currentAdmin) currentAdmin.must_change_password = false;
+          alert('رمز عبور شما با موفقیت تغییر کرد.');
+          tab = 'overview';
+          guarded(showOverview);
+        } catch (err) {
+          error.textContent = err.message;
+        }
+      },
+    },
+      h('h2', {}, isMandatory ? 'تغییر رمز عبور (ورود اول)' : 'تغییر رمز عبور'),
+      h('p', { class: 'hint' }, `سلام ${currentAdmin?.display_name || ''} عزیز، برای امنیت حساب کاربری لطفاً یک رمز عبور جدید تعیین کنید.`),
+      h('label', { for: 'new-pass' }, 'رمز عبور جدید'), newPass,
+      h('label', { for: 'confirm-pass' }, 'تکرار رمز عبور جدید'), confirmPass,
+      error,
+      h('div', { class: 'actions' },
+        h('button', { class: 'primary', type: 'submit' }, 'ذخیره رمز عبور و ادامه'),
+        !isMandatory && h('button', { class: 'ghost', type: 'button', onclick: () => guarded(showOverview) }, 'انصراف')
+      )
+    )
+  ));
+  newPass.focus();
 }
 
 async function logout() {
   await api('/api/admin/logout', { method: 'POST' }).catch(() => {});
+  currentAdmin = null;
   showLogin();
 }
 
 // Tab 1: «افراد و زوج‌ها»
 async function showOverview(flashText = '') {
   const token = navigation;
-  const { people, dyads } = await api('/api/admin/overview');
+  const { people, dyads, admin_users, current_admin } = await api('/api/admin/overview');
   if (token !== navigation) return;
+  if (current_admin) currentAdmin = current_admin;
+  if (admin_users) allAdminUsers = admin_users;
+  if (currentAdmin?.must_change_password) {
+    showChangePassword(true);
+    return;
+  }
   if (!selectedDyadId && dyads.length > 0) selectedDyadId = dyads[0].dyad_id;
 
   const personName = h('input', { id: 'person-name', required: true, maxlength: 80, placeholder: 'مثلاً ایمان' });
@@ -248,12 +333,64 @@ async function showOverview(flashText = '') {
             h('div', { class: 'row' }, apiKeyInput, saveKeyBtn),
             apiKeyStatus);
 
+          const isAssignedToMe = currentAdmin && d.assigned_admin_id === currentAdmin.user_id;
+          const isUnassigned = !d.assigned_admin_id;
+          const canReassign = isUnassigned || isAssignedToMe;
+
+          const assignmentBadge = d.assigned_admin_id
+            ? h('span', { class: 'badge', style: isAssignedToMe ? 'background: var(--sage-soft); color: var(--sage); border-color: var(--sage);' : '' },
+                icon('assignment_ind', { style: 'font-size: 15px;' }),
+                `مسئول: ${d.assigned_admin_name || `مدیر ${d.assigned_admin_id}`}`
+              )
+            : h('span', { class: 'badge inactive' }, icon('person_outline', { style: 'font-size: 15px;' }), 'تخصیص‌نیافته');
+
+          const assignSelect = h('select', { style: 'width: auto; min-width: 130px; padding: 4px 8px; font-size: 0.85rem;' },
+            h('option', { value: '' }, 'بدون مسئول'),
+            allAdminUsers.map((u) => h('option', { value: String(u.user_id), selected: d.assigned_admin_id === u.user_id }, u.display_name))
+          );
+          const assignStatus = h('span', { class: 'muted', style: 'font-size: 0.82rem;' });
+          const assignBtn = h('button', {
+            type: 'button',
+            style: 'padding: 4px 10px; font-size: 0.85rem; min-height: 32px;',
+            onclick: async () => {
+              assignBtn.disabled = true;
+              assignStatus.textContent = 'در حال ثبت...';
+              try {
+                const targetId = assignSelect.value ? Number(assignSelect.value) : null;
+                await api(`/api/admin/dyads/${d.dyad_id}/assign`, {
+                  method: 'POST',
+                  body: { admin_user_id: targetId },
+                });
+                assignStatus.textContent = 'مسئول تغییر کرد.';
+                guarded(showOverview);
+              } catch (err) {
+                assignStatus.textContent = err.message;
+              } finally {
+                assignBtn.disabled = false;
+              }
+            },
+          }, 'تغییر مسئول');
+
+          const assignmentSection = h('div', { class: 'follow-edit', style: 'margin-top: 4px;' },
+            h('div', { class: 'row' },
+              h('div', { style: 'display: flex; align-items: center; gap: 8px;' },
+                h('strong', { style: 'font-size: 0.9rem;' }, 'مدیر مسئول رابطه:'),
+                assignmentBadge
+              ),
+              canReassign
+                ? h('div', { style: 'display: flex; align-items: center; gap: 6px;' }, assignSelect, assignBtn)
+                : h('span', { class: 'muted', style: 'font-size: 0.82rem;' }, `(فقط ${d.assigned_admin_name || 'مسئول'} می‌تواند تغییر دهد)`)
+            ),
+            assignStatus
+          );
+
           return h('article', { class: 'card' },
             h('div', { class: 'row' },
               h('strong', {}, `D-${d.dyad_id} · ${DYAD_TYPE_LABELS[d.dyad_type] || d.dyad_type}`),
               apiKeyBadge),
             h('p', {}, d.members.map((m) => `${m.display_name} (${m.role})`).join(' ↔ ')),
             apiKeySection,
+            assignmentSection,
             h('div', { class: 'actions' },
               analyzeBtn,
               h('button', {
@@ -625,8 +762,15 @@ async function showVault() {
   if (!selectedDyadId || !dyads.some((d) => d.dyad_id === selectedDyadId)) {
     selectedDyadId = dyads[0].dyad_id;
   }
-  const { entries, coach_messages = [], annotations } = await api(`/api/admin/research/vault?dyad_id=${selectedDyadId}`);
+  const vaultRes = await api(`/api/admin/research/vault?dyad_id=${selectedDyadId}`);
   if (token !== navigation) return;
+  const {
+    entries = [],
+    coach_messages = [],
+    annotations = [],
+    can_view_vault = false,
+    assigned_admin_name = null,
+  } = vaultRes;
 
   const noteInput = h('textarea', { id: 'ann-note', rows: 2, required: true, placeholder: 'یادداشت پژوهشی و مشاهده رفتاری...' });
   const tagsInput = h('input', { id: 'ann-tags', placeholder: 'برچسب‌های نوظهور با ویرگول (مثلاً financial_avoidance, soft_startup)' });
@@ -647,6 +791,39 @@ async function showVault() {
     h('label', { for: 'ann-tags' }, 'برچسب‌ها (Tags)'), tagsInput,
     h('button', { class: 'primary', type: 'submit' }, 'ذخیره یادداشت پژوهشی'));
 
+  const protectedSections = !can_view_vault
+    ? h('section', { class: 'card', style: 'border: 1px dashed var(--border); text-align: center; padding: 28px 16px;' },
+        icon('lock', { style: 'font-size: 36px; color: var(--primary); margin-bottom: 8px;' }),
+        h('h3', { style: 'margin: 0 0 8px;' }, 'ورودی‌های صندوق و پاسخ‌های همراه محافظت‌شده هستند'),
+        h('p', { class: 'muted', style: 'margin: 0; font-size: 0.9rem; line-height: 1.6;' },
+          assigned_admin_name
+            ? `این رابطه به «${assigned_admin_name}» تخصیص داده شده است. طبق ضوابط حریم شخصی، فقط مدیر مسئول امکان مشاهده پیام‌ها و ورودی‌های خام را دارد.`
+            : 'این رابطه هنوز به هیچ مدیری تخصیص داده نشده است. برای مشاهده ورودی‌ها، ابتدا از برگه «افراد و زوج‌ها» آن را به خود تخصیص دهید.'
+        )
+      )
+    : [
+        h('section', { class: 'card' },
+          h('h3', {}, `ورودی‌های صندوق (${faDigits(entries.length)})`),
+          entries.length === 0
+            ? h('p', { class: 'muted' }, 'هیچ ورودی با رضایت پژوهشی برای این رابطه وجود ندارد.')
+            : entries.map((e) => h('article', { class: 'card answer' },
+              h('div', { class: 'row' },
+                h('strong', {}, `${e.person_label || e.pseudonym} در ${e.dyad_label || e.dyad_pseudonym}`),
+                h('span', { class: 'badge' }, `${e.source} · حساسیت: ${e.sensitivity_label}`)),
+              formatVaultContent(e),
+              h('time', { datetime: e.created_at }, faDate(e.created_at))))),
+        h('section', { class: 'card' },
+          h('h3', {}, `پاسخ‌های همراه هوشمند (${faDigits(coach_messages.length)})`),
+          coach_messages.length === 0
+            ? h('p', { class: 'muted' }, 'هنوز پاسخی از همراه برای کاربران دارای رضایت پژوهشی ثبت نشده.')
+            : coach_messages.map((cm) => h('article', { class: 'card answer' },
+              h('div', { class: 'row' },
+                h('strong', {}, `همراه → ${cm.person_label || cm.pseudonym} در ${cm.dyad_label || cm.dyad_pseudonym}`),
+                h('span', { class: 'badge' }, GATE_LABELS[cm.gate_status] || cm.gate_status)),
+              h('p', {}, cm.content),
+              h('time', { datetime: cm.created_at }, faDate(cm.created_at))))),
+      ];
+
   layout(
     h('h2', { tabindex: '-1', 'data-focus': true }, `صندوق پژوهشی با نام مستعار (D-${selectedDyadId})`),
     h('p', { class: 'hint' }, 'فقط ورودی‌های افرادی که در فرم رضایت‌نامه گزینهٔ «دسترسی پژوهشی» را تایید کرده‌اند نمایش داده می‌شود.'),
@@ -660,26 +837,7 @@ async function showVault() {
           h('p', {}, a.note),
           a.tags.length > 0 && h('p', { class: 'muted' }, `برچسب‌ها: ${a.tags.join(' · ')}`),
           h('time', { datetime: a.created_at }, faDate(a.created_at))))),
-    h('section', { class: 'card' },
-      h('h3', {}, `ورودی‌های صندوق (${faDigits(entries.length)})`),
-      entries.length === 0
-        ? h('p', { class: 'muted' }, 'هیچ ورودی با رضایت پژوهشی برای این رابطه وجود ندارد.')
-        : entries.map((e) => h('article', { class: 'card answer' },
-          h('div', { class: 'row' },
-            h('strong', {}, `${e.person_label || e.pseudonym} در ${e.dyad_label || e.dyad_pseudonym}`),
-            h('span', { class: 'badge' }, `${e.source} · حساسیت: ${e.sensitivity_label}`)),
-          formatVaultContent(e),
-          h('time', { datetime: e.created_at }, faDate(e.created_at))))),
-    h('section', { class: 'card' },
-      h('h3', {}, `پاسخ‌های همراه هوشمند (${faDigits(coach_messages.length)})`),
-      coach_messages.length === 0
-        ? h('p', { class: 'muted' }, 'هنوز پاسخی از همراه برای کاربران دارای رضایت پژوهشی ثبت نشده.')
-        : coach_messages.map((cm) => h('article', { class: 'card answer' },
-          h('div', { class: 'row' },
-            h('strong', {}, `همراه → ${cm.person_label || cm.pseudonym} در ${cm.dyad_label || cm.dyad_pseudonym}`),
-            h('span', { class: 'badge' }, GATE_LABELS[cm.gate_status] || cm.gate_status)),
-          h('p', {}, cm.content),
-          h('time', { datetime: cm.created_at }, faDate(cm.created_at))))));
+    ...(Array.isArray(protectedSections) ? protectedSections : [protectedSections]));
 }
 
 // Tab 5: «گزارش دروازه امنیت»
