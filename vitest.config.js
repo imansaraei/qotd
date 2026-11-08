@@ -26,7 +26,7 @@ export default defineConfig(async () => {
             ADMIN_PASSWORD: 'test-password',
             SESSION_SECRET: 'test-session-secret',
             GEMINI_API_KEY: 'test-gemini-key',
-            GEMINI_MODEL: 'gemini-3.8-flash',
+            GEMINI_MODEL: 'gemini-3.5-flash-lite',
             VAPID_PUBLIC_KEY: vapid.publicKey,
             VAPID_PRIVATE_KEY: vapid.privateJwk,
             VAPID_SUBJECT: 'https://relosdraft.imansaraei.com',

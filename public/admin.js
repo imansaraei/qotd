@@ -286,7 +286,9 @@ async function showOverview(flashText = '') {
               analyzeStatus.textContent = 'در حال اجرای تحلیل‌گر...';
               try {
                 const res = await api(`/api/admin/dyads/${d.dyad_id}/analyze`, { method: 'POST' });
-                if (res.skipped) analyzeStatus.textContent = `رد شد: ${res.skipped}`;
+                if (res.skipped === 'missing_api_key') analyzeStatus.textContent = 'رد شد: کلید API جمینای تنظیم نشده.';
+                else if (res.skipped === 'insufficient_entries') analyzeStatus.textContent = 'رد شد: داده کافی نیست (حداقل ۲ پاسخ لازمه).';
+                else if (res.skipped) analyzeStatus.textContent = `رد شد: ${res.skipped}`;
                 else analyzeStatus.textContent = `مدل نسخهٔ ${faDigits(res.version)} ساخته شد.`;
               } catch (err) {
                 analyzeStatus.textContent = err.message;

@@ -34,7 +34,7 @@ export async function replyAsCoach(env, { personId, dyadId, sessionId = null, us
   ]);
 
   const apiKey = await resolveDyadApiKey(env, dyadId);
-  const model = env?.GEMINI_MODEL || 'gemini-3.8-flash';
+  const model = env?.GEMINI_MODEL || 'gemini-3.5-flash-lite';
 
   const draftReply = await callGemini({
     apiKey,

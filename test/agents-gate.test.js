@@ -19,7 +19,7 @@ describe('Task 3: Gemini 3.8 Flash client, Analyst, Output Gate, and Coach', () 
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
       const body = JSON.parse(init.body);
       expect(body.store).toBe(false);
-      expect(body.model).toBe('gemini-3.8-flash');
+      expect(body.model).toBe('gemini-3.5-flash-lite');
       // 1st call: Analyst; 2nd call: Gate Brief A (rewrites leak); 3rd: Gate Brief B; 4th: Gate Shared View
       if (body.system_instruction.includes('Relationship Analyst')) {
         return Response.json({

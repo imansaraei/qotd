@@ -18,6 +18,7 @@ migrations_dir = "migrations"
 # Web Push (VAPID) public key from `node scripts/make-vapid.mjs`. Empty = reminders off (push routes answer 503).
 VAPID_PUBLIC_KEY = "BGLEbxJMDB8tkcE8WAXxlJBzTGFsPMqrAX45PpVmPU_ZJnPFDHl2mFav-Ynq7OPg7P4Oz-wvIRtZk66d1kSIC1I"
 VAPID_SUBJECT = "https://relosdraft.imansaraei.com"
+GEMINI_MODEL = "gemini-3.5-flash-lite"
 
 [triggers]
 # Every 15 minutes, so zones with :30 and :45 offsets (Asia/Tehran is +03:30) hit 10:00 and 22:00 exactly.

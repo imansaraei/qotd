@@ -1,6 +1,5 @@
-export async function pickNextDyadForAnalysis(db) {
-  const row = await db
-    .prepare(`
+export async function pickNextDyadForAnalysis(db, excludeDyadIds = []) {
+  let query = `
       SELECT d.dyad_id, d.dyad_type,
              MAX(rm.last_entry_seen_at) AS last_seen,
              MAX(rm.created_at) AS last_analyzed_at
@@ -8,12 +7,21 @@ export async function pickNextDyadForAnalysis(db) {
       JOIN vault_entries ve ON ve.dyad_id = d.dyad_id
       LEFT JOIN relationship_models rm ON rm.dyad_id = d.dyad_id
       WHERE d.status = 'active'
+  `;
+  const binds = [];
+  if (Array.isArray(excludeDyadIds) && excludeDyadIds.length > 0) {
+    query += ` AND d.dyad_id NOT IN (${excludeDyadIds.map(() => '?').join(',')})`;
+    binds.push(...excludeDyadIds);
+  }
+  query += `
       GROUP BY d.dyad_id
       HAVING COUNT(DISTINCT ve.entry_id) >= 2 AND (last_seen IS NULL OR MAX(ve.created_at) > last_seen)
       ORDER BY last_analyzed_at IS NOT NULL ASC, last_analyzed_at ASC, d.dyad_id ASC
       LIMIT 1
-    `)
-    .first();
+  `;
+  const row = binds.length > 0
+    ? await db.prepare(query).bind(...binds).first()
+    : await db.prepare(query).first();
 
   if (!row) return null;
 

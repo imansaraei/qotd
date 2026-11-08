@@ -88,7 +88,10 @@ export async function runAnalystForDyad(env, dyadId, { force = false } = {}) {
   const periodStart = sortedByTime[0].created_at;
 
   const apiKey = await resolveDyadApiKey(env, dyadId);
-  const modelName = env?.GEMINI_MODEL || 'gemini-3.8-flash';
+  if (!apiKey) {
+    return { skipped: 'missing_api_key' };
+  }
+  const modelName = env?.GEMINI_MODEL || 'gemini-3.5-flash-lite';
 
   const result = await callGemini({
     apiKey,
@@ -164,10 +167,19 @@ export async function runAnalystForDyad(env, dyadId, { force = false } = {}) {
 }
 
 export async function runNightlyAnalyst(env) {
-  const next = await pickNextDyadForAnalysis(env.DB);
-  if (!next) {
-    return { analyzedDyadId: null };
+  const processed = [];
+  const errors = [];
+  for (let i = 0; i < 10; i++) {
+    const next = await pickNextDyadForAnalysis(env.DB, processed);
+    if (!next) break;
+    processed.push(next.dyad_id);
+    try {
+      const res = await runAnalystForDyad(env, next.dyad_id);
+      console.log(`Nightly analyst dyad ${next.dyad_id}:`, res);
+    } catch (err) {
+      console.error(`Nightly analyst error for dyad ${next.dyad_id}:`, err);
+      errors.push({ dyadId: next.dyad_id, error: err.message });
+    }
   }
-  await runAnalystForDyad(env, next.dyad_id);
-  return { analyzedDyadId: next.dyad_id };
+  return { processed, errors, analyzedDyadId: processed[0] ?? null };
 }
